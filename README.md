@@ -507,10 +507,12 @@ U6 は、子供が LINE のリッチメニュー「やった」と画面から�
 
 LINE のリッチメニュー（画面の下の「やった」ボタン）は、CDK ではなく `scripts/setup-rich-menu.ts` で設定します。チャネルアクセストークンは、スクリプトが実行時にパラメータストア（`/housework-calendar/<env>/line/channel-access-token`）から読みます。**トークンの値は、コマンドにもファイルにも書きません**（値は `<作り物の値>`）。手元の AWS CLI のプロファイルにそのパラメータを読む権限が要ります。
 
+リポジトリのルートで `npm ci` を実行し、ロック済みの `tsx` をインストールしてから操作するコマンドを選びます。
+
 ```bash
-npx --no-install tsx scripts/setup-rich-menu.ts --env staging set      # メニューを作って全員に適用する
-npx --no-install tsx scripts/setup-rich-menu.ts --env staging get      # 今の設定を確認する
-npx --no-install tsx scripts/setup-rich-menu.ts --env staging delete   # 設定を取り消す
+node --import tsx scripts/setup-rich-menu.ts --env staging set      # メニューを作って全員に適用する
+node --import tsx scripts/setup-rich-menu.ts --env staging get      # 今の設定を確認する
+node --import tsx scripts/setup-rich-menu.ts --env staging delete   # 設定を取り消す
 ```
 
 - **`--env staging|production` は必須です。** 指定がないとスクリプトは止まります（既定で本番を選ばないため）。本番に設定するときは `--env production` にします。

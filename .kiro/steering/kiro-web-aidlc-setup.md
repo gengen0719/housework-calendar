@@ -12,7 +12,7 @@ one-liner (`curl ... install.sh | sh`) fails there because:
 - the network is integrations-only: github.com release downloads are blocked, but the
   authenticated `gh api` REST route works;
 - Sigstore is unreachable, so release provenance (`gh attestation verify`) cannot run;
-  the installer's documented fallback, SHA-256 verification against `checksums.txt`, is used;
+  the installer verifies release assets against a SHA-256-pinned `checksums.txt`;
 - `~/.local` is read-only, so AI-DLC is installed under `/projects/sandbox/.aidlc-home`
   (inside the workspace, outside this git repo).
 
@@ -27,9 +27,17 @@ sh scripts/install-aidlc-kiro-web.sh
 
 Run it from the repository root. It installs the `frameworkVersion` recorded in
 `.kiro/tools/data/aidlc-stamp.json` (currently 2.11.1), so the runtime never skews
-from the project files mid-workflow. Pass a version argument only when the person asks
-to upgrade (finish the active workflow first, then run `aidlc config`). It is idempotent:
-when the right version is already installed it only prints it.
+from the project files mid-workflow. If the pinned version is already installed and
+passes verification, the script prints its version.
+
+For a requested upgrade, finish the active workflow first. Download `checksums.txt`
+and `aidlc-release.intoto.jsonl` from the official
+[AI-DLC release](https://github.com/awslabs/aidlc-workflows/releases) for the target
+version. Run `sha256sum checksums.txt aidlc-release.intoto.jsonl` and add a case for
+that version in `scripts/install-aidlc-kiro-web.sh`, setting `CHECKSUMS_SHA256` and
+`ATTESTATION_SHA256` to the respective values. Run
+`sh scripts/install-aidlc-kiro-web.sh <version>` with the registered version, then run
+`aidlc config`. The installer rejects versions without registered hashes.
 
 The sandbox does not keep PATH between commands, so prefix **every** `aidlc` command with
 the install directory, for example:
