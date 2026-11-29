@@ -24,7 +24,9 @@ AWS コンソールで対象環境の DynamoDB の Families テーブルを開�
 
 調査は予定日・種類・familyRefで定型ログから始め、Dispatchesのstate/version/attempts/leaseを読みます。本文やLINEの応答そのものをログへ貼りません。送信済みは再送しません。送信結果が不明なら同じキーでしか照合せず、15分の期限を超えたら作り直しません。送信先が変わった仕事は新しいグループへ複製しません。
 
-RUNは列挙完了とexpected/completedを持ち、0家族も完了になります。家族の完了マーカーで重複を数えません。5分以上未完了、SQS最古年齢120秒以上、watchdog失敗はNotifyHealthと定型メールで追います。watchdogが止まると欠測アラームになります。DLQは自動再投入しません。不正入力と期限切れを区別して原因を直し、古い仕事を別キーで送り直さないでください。
+RUNは列挙完了とexpected/completedを持ち、0家族も完了になります。家族の完了マーカーで重複を数えません。本番では5分以上未完了、SQS最古年齢120秒以上、watchdog失敗をNotifyHealthと定型メールで追います。watchdogが止まると欠測アラームになります。DLQは自動再投入しません。不正入力と期限切れを区別して原因を直し、古い仕事を別キーで送り直さないでください。
+
+ステージングはSQSの最古メッセージ年齢をCloudWatchの1分周期で直接監視し、120秒以上で警報を出します。定期通知の完了確認は予定時刻の5分後（日次と月末）に実行し、未完了は `runMissing`、確認の欠測は `completionCheckMissing` で通知します。欠測は既存の毎時クリーンアップから、確認予定時刻の20〜80分後に検査します。確認の実行結果は `NOTIFY_COMPLETION_CHECK` ログで追えます。
 
 通知時刻は [`infrastructure/cdk.json`](../infrastructure/cdk.json) の `context` にある `notificationDailyTime` と `notificationMonthlyTime` を JST の `HH:mm` で設定します（例 `17:30`）。既定値はそれぞれ `16:00` と `21:00` です。このファイルの値はステージングと本番の通常デプロイで使われ、Scheduler と watchdog に反映されます。通知の受付と送信期限は Scheduler が渡した予定時刻を起点に計算し、15分後に期限切れになります。
 

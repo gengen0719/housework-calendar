@@ -1,4 +1,5 @@
 import { jstDateOf, type NotificationTrigger } from '@housework/shared';
+export const COMPLETION_CHECK_DELAY_MS = 5 * 60_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export function parseTrigger(value: unknown): NotificationTrigger {
   if (!value || typeof value !== 'object') throw new Error('INVALID_NOTIFICATION');

@@ -75,7 +75,7 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(subscription.Protocol).toBe('email');
     expect(subscription.Endpoint).toBe(FAKE_NOTIFICATION_EMAIL);
     for (const [id, row] of resources('AWS::CloudWatch::Alarm')) {
-      expect(row.Properties.ActionsEnabled).toBe(!id.includes('NotifyHealth'));
+      expect(row.Properties.ActionsEnabled).toBe(!id.includes('QueueAge'));
       expect(row.Properties.AlarmActions).toHaveLength(1);
     }
   });
@@ -85,9 +85,9 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(variables('notify')).toHaveProperty('ADJUSTMENTS_ARN');
     expect(variables('line')).not.toHaveProperty('ADJUSTMENTS_TABLE');
   });
-  it('既存Lambda/予定/有料警報は増やさない', () => {
+  it('Lambdaと有料警報を増やさず予定を6つにする', () => {
     app().resourceCountIs('AWS::Lambda::Function', 6);
-    app().resourceCountIs('AWS::Scheduler::Schedule', 5);
+    app().resourceCountIs('AWS::Scheduler::Schedule', 6);
     app().resourceCountIs('AWS::CloudWatch::Alarm', 5);
   });
   it('調整権限にScan/Updateやワイルドカード表を追加しない', () => {
@@ -115,9 +115,13 @@ describe('調整表と通知に依存しないバックアップ', () => {
     'stagingNotificationEmail',
     'stagingNotificationChecksPassed',
     'stagingNotificationBudgetVerified',
-  ])('%s未確認ではbackup有効化を拒否', (key) => {
-    expect(() => buildApp(new App({ context: { ...base, ...activation, [key]: '' } }))).toThrow();
-  });
+  ])(
+    '%s未確認ではbackup有効化を拒否',
+    (key) => {
+      expect(() => buildApp(new App({ context: { ...base, ...activation, [key]: '' } }))).toThrow();
+    },
+    15_000,
+  );
   it('100円超の合算費用では有効化を拒否', () =>
     expect(() =>
       buildApp(

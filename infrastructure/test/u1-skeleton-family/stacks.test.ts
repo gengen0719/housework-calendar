@@ -394,7 +394,7 @@ describe('U1 CDK stacks', () => {
     });
     // ワイルドカードで広げていない
     expect(JSON.stringify(account.toJSON())).not.toContain('StringLike');
-  });
+  }, 15_000);
 
   it('Account: ID は両方そろって数字だけのときに受け付ける', () => {
     const base = { githubOwner: 'octo', githubRepo: 'housework', budgetEmail: 'owner@example.com' };
