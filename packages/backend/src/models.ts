@@ -121,6 +121,8 @@ export interface Family {
   currentInvitationId?: string;
   /** いまのお知らせ先のグループ（U3。なければ空） */
   notificationGroupId?: string;
+  /** DynamoDB で設定する日次通知の有効フラグ。未設定は有効。 */
+  dailyReminderEnabled?: boolean;
 }
 
 /** お知らせ先のグループ（entities.md の NotificationGroup）。日時は UTC の ISO 8601。groupName は受け取れなければ空。 */

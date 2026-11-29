@@ -6,6 +6,7 @@ export interface NotificationTrigger {
 }
 export type NotificationState = 'prepared' | 'sending' | 'sent' | 'skipped' | 'failed' | 'expired';
 export type NotificationReason =
+  | 'disabled'
   | 'unregistered'
   | 'confirmed'
   | 'empty'

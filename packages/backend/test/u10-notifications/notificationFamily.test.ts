@@ -1,11 +1,18 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
-import { DynamoDBDocumentClient, ScanCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import * as repo from '../../src/repositories/familyRepository';
 import * as calendarRepo from '../../src/repositories/calendarRepository';
-import { listNotificationFamilies } from '../../src/services/familyMemberService';
+import {
+  getNotificationGroup,
+  listNotificationFamilies,
+} from '../../src/services/familyMemberService';
 import { listDutiesOn } from '../../src/services/calendarService';
-import { FAKE_U10_FAMILY_ID, FAKE_U10_OTHER_FAMILY_ID } from '../fixtures/fakeSecrets';
+import {
+  FAKE_U10_FAMILY_ID,
+  FAKE_U10_GROUP_ID,
+  FAKE_U10_OTHER_FAMILY_ID,
+} from '../fixtures/fakeSecrets';
 const db = mockClient(DynamoDBDocumentClient);
 beforeEach(() => {
   db.reset();
@@ -51,6 +58,23 @@ describe('通知用の家族列挙', () => {
     const ids = [];
     for await (const p of listNotificationFamilies()) ids.push(...p);
     expect(ids).toEqual([FAKE_U10_FAMILY_ID, FAKE_U10_OTHER_FAMILY_ID]);
+  });
+});
+describe('家族ごとの日次通知設定', () => {
+  it.each([undefined, true, false])('設定が %s の家族の通知先を解決する', async (enabled) => {
+    const ctx = { familyId: FAKE_U10_FAMILY_ID };
+    db.on(GetCommand).resolves({
+      Item: { ...ctx, notificationGroupId: FAKE_U10_GROUP_ID, dailyReminderEnabled: enabled },
+    });
+    const registered = { ok: true, value: FAKE_U10_GROUP_ID };
+    expect(await getNotificationGroup(ctx, 'dailyReminder')).toEqual(
+      enabled === false ? { ok: false, reason: 'DAILY_REMINDER_DISABLED' } : registered,
+    );
+    expect(await getNotificationGroup(ctx, 'monthlySummary')).toEqual(registered);
+    expect(db.commandCalls(GetCommand)[0]?.args[0].input).toMatchObject({
+      Key: ctx,
+      ConsistentRead: true,
+    });
   });
 });
 describe('通知用の日付読取', () => {

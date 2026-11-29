@@ -12,6 +12,12 @@ GitHub変数の `STAGING_` / `PRODUCTION_` に続けて `NOTIFICATIONS_ENABLED`�
 
 検査は既存CIの全体VitestにU10も含まれます。`npx vitest run u10-notifications` が単位の確認です。現環境のgitleaks未導入は未実施として扱い、ツールを導入した端末で既存 `npm run secrets:scan` を配備前に実行します。
 
+## 家族ごとの日次通知
+
+AWS コンソールで対象環境の DynamoDB の Families テーブルを開き、対象の `familyId` の項目に Boolean 型の `dailyReminderEnabled` を設定します。 `false` で停止、`true` または属性なしで有効です。月末のお小遣い通知や LINE グループの登録には影響しません。
+
+コードの配備後は、値の変更に再配備は不要です。通知処理が値を読み取った時点で反映されます。再開後は次の通常予定から配信対象になり、停止中にスキップした通知は再送されません。
+
 ## 停止と調査
 
 異常時は該当環境の有効フラグをfalseにして通常のCDK反映でSchedulerとSQS連携を止めます。実行中の15分窓が過ぎるまで待ち、記録やキューを消して再送を誘発しません。送信済み・期限切れをpreparedへ書き換えたり、別キーで再投入したりしません。

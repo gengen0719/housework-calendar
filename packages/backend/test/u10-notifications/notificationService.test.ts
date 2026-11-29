@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ok } from '@housework/shared';
+import { err, ok } from '@housework/shared';
 import { dispatchFamily } from '../../src/services/notificationService';
 import { workflow, job } from './helpers/workflow';
-import { FAKE_U10_OTHER_FAMILY_ID } from '../fixtures/fakeSecrets';
+import { FAKE_U10_GROUP_ID, FAKE_U10_OTHER_FAMILY_ID } from '../fixtures/fakeSecrets';
 afterEach(() => vi.restoreAllMocks());
 describe('家族ごとの配信', () => {
   it('変更された予定時刻を家族ごとの送信期限に使う', async () => {
@@ -34,6 +34,20 @@ describe('家族ごとの配信', () => {
     expect(await dispatchFamily(job, w.options)).toEqual({ outcome: 'skipped' });
     expect(w.provider).not.toHaveBeenCalled();
     expect(w.alert).not.toHaveBeenCalled();
+  });
+  it.each([false, true])('無効になった日次通知を送らない（準備済み=%s）', async (prepared) => {
+    const w = workflow();
+    if (prepared) w.group.mockResolvedValueOnce(ok(FAKE_U10_GROUP_ID));
+    w.group.mockResolvedValue(err('DAILY_REMINDER_DISABLED'));
+    expect(await dispatchFamily(job, w.options)).toEqual({ outcome: 'skipped' });
+    expect(w.records.get(job.familyId)).toMatchObject({
+      state: 'skipped',
+      failureReason: 'disabled',
+    });
+    expect(w.prepare).toHaveBeenCalledTimes(prepared ? 1 : 0);
+    expect(w.provider).not.toHaveBeenCalled();
+    expect(w.alert).not.toHaveBeenCalled();
+    expect(w.bodies.size).toBe(0);
   });
   it.each(['confirmed', 'empty'] as const)('%sは正常省略', async (reason) => {
     const w = workflow();

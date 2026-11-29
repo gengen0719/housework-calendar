@@ -90,10 +90,15 @@ export async function dispatchFamily(
       return logResult('expired');
     }
     if (!record) {
-      const destination = await family.getNotificationGroup(ctx);
+      const destination = await family.getNotificationGroup(ctx, job.kind);
       const prepared = destination.ok
         ? await prepareContent(ctx, job.kind, job.targetDate)
-        : { reason: 'unregistered' as const };
+        : {
+            reason:
+              destination.reason === 'DAILY_REMINDER_DISABLED'
+                ? ('disabled' as const)
+                : ('unregistered' as const),
+          };
       const fresh: NotificationDispatch = {
         familyId: job.familyId,
         kind: job.kind,
@@ -145,7 +150,15 @@ export async function dispatchFamily(
       await alert('missingPayload');
       return { outcome: 'failed' };
     }
-    const destination = await family.getNotificationGroup(ctx);
+    const destination = await family.getNotificationGroup(ctx, job.kind);
+    if (!destination.ok && destination.reason === 'DAILY_REMINDER_DISABLED') {
+      const skipped = await store.replaceDispatch(record, {
+        ...record,
+        state: 'skipped',
+        failureReason: 'disabled',
+      });
+      return skipped ? { outcome: 'skipped' } : { outcome: 'retry', at: now() + 1000 };
+    }
     if (!destination.ok || destination.value !== payload.destination) {
       const state = record.attempts ? 'failed' : 'skipped';
       await store.replaceDispatch(record, {
