@@ -11,6 +11,7 @@ import {
   type MeFamily,
   type Member,
   type NotificationGroupView,
+  type NotificationKind,
   type Result,
   type Role,
 } from '@housework/shared';
@@ -709,9 +710,12 @@ export async function unregisterNotificationGroupByGroup(
  */
 export async function getNotificationGroup(
   ctx: FamilyScope,
-): Promise<Result<string, 'NOTIFICATION_GROUP_NOT_REGISTERED'>> {
+  kind?: NotificationKind,
+): Promise<Result<string, 'NOTIFICATION_GROUP_NOT_REGISTERED' | 'DAILY_REMINDER_DISABLED'>> {
   const family = await familyRepository.findById(ctx.familyId, { consistent: true });
   if (!family) throw new Error(`利用者の家族の記録が見つかりません: ${ctx.familyId}`);
+  if (kind === 'dailyReminder' && family.dailyReminderEnabled === false)
+    return err('DAILY_REMINDER_DISABLED');
   return family.notificationGroupId
     ? ok(family.notificationGroupId)
     : err('NOTIFICATION_GROUP_NOT_REGISTERED');
@@ -722,7 +726,7 @@ export async function getNotificationGroupView(
   ctx: FamilyContext,
 ): Promise<Result<NotificationGroupView, 'NOTIFICATION_GROUP_NOT_REGISTERED'>> {
   const found = await getNotificationGroup(ctx);
-  if (!found.ok) return found;
+  if (!found.ok) return err('NOTIFICATION_GROUP_NOT_REGISTERED');
   const group = await notificationGroupRepository.findByGroupId(found.value);
   if (!group || group.familyId !== ctx.familyId) return err('NOTIFICATION_GROUP_NOT_REGISTERED');
   return ok({ groupName: group.groupName ?? null, registeredAt: group.registeredAt });
