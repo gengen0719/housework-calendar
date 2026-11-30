@@ -35,11 +35,17 @@ describe('家族ごとの配信', () => {
     expect(w.provider).not.toHaveBeenCalled();
     expect(w.alert).not.toHaveBeenCalled();
   });
-  it.each([false, true])('無効になった日次通知を送らない（準備済み=%s）', async (prepared) => {
+  it.each([
+    ['dailyReminder', 'DAILY_REMINDER_DISABLED', false],
+    ['dailyReminder', 'DAILY_REMINDER_DISABLED', true],
+    ['monthlySummary', 'MONTHLY_SUMMARY_DISABLED', false],
+    ['monthlySummary', 'MONTHLY_SUMMARY_DISABLED', true],
+  ] as const)('無効になった%sを送らない（%s、準備済み=%s）', async (kind, reason, prepared) => {
     const w = workflow();
     if (prepared) w.group.mockResolvedValueOnce(ok(FAKE_U10_GROUP_ID));
-    w.group.mockResolvedValue(err('DAILY_REMINDER_DISABLED'));
-    expect(await dispatchFamily(job, w.options)).toEqual({ outcome: 'skipped' });
+    w.group.mockResolvedValue(err(reason));
+    if (kind === 'monthlySummary') w.setNow(Date.parse('2027-02-01T00:00:00Z'));
+    expect(await dispatchFamily({ ...job, kind }, w.options)).toEqual({ outcome: 'skipped' });
     expect(w.records.get(job.familyId)).toMatchObject({
       state: 'skipped',
       failureReason: 'disabled',

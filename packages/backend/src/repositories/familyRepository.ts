@@ -3,6 +3,7 @@ import {
   GetCommand,
   ScanCommand,
   TransactWriteCommand,
+  UpdateCommand,
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { docClient, tables } from '../lib/dynamoClient';
@@ -46,6 +47,18 @@ export async function findById(
     }),
   );
   return result.Item as Family | undefined;
+}
+
+export async function setMonthlySummaryEnabled(familyId: string, enabled: boolean): Promise<void> {
+  await docClient.send(
+    new UpdateCommand({
+      TableName: tables.families(),
+      Key: { familyId },
+      UpdateExpression: 'SET monthlySummaryEnabled = :enabled',
+      ConditionExpression: 'attribute_exists(familyId)',
+      ExpressionAttributeValues: { ':enabled': enabled },
+    }),
+  );
 }
 
 export type CreateWithAdminResult = 'created' | 'conflict';

@@ -6,7 +6,7 @@ const feature = await loadFeature(
 );
 describeFeature(feature, ({ Scenario }) => {
   Scenario('予定の日と有効期間だけを受け付ける', ({ Given, When, Then }) => {
-    Given('日次16時と月末21時の予定がある', () => undefined);
+    Given('日次16時と翌月初日9時の予定がある', () => undefined);
     When('予定前と15分の境界を調べる', () => undefined);
     Then('日本時間の月末と期限が守られる', () => {
       const daily = parseTrigger({ kind: 'dailyReminder', targetDate: '2028-02-29' });

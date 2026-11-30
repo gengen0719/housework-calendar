@@ -32,7 +32,7 @@ describe('C9・通知・障害の本番境界', () => {
     const w = workflow();
     w.prepare.mockRestore();
     const prepare = vi.spyOn(content, 'prepareContent');
-    w.setNow(Date.parse('2027-01-31T12:00:00Z'));
+    w.setNow(Date.parse('2027-02-01T00:00:00Z'));
     w.provider.mockResolvedValueOnce({
       accepted: false,
       retryable: true,

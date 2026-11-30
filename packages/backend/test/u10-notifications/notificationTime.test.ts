@@ -32,15 +32,20 @@ describe('通知の時刻', () => {
       offset < 0 ? 'early' : offset >= 900000 ? 'expired' : 'active',
     );
   });
-  it('月末21時は日本時間の日付で解く', () => {
-    expect(fromScheduledTime('monthlySummary', '2027-12-31T12:00:00Z')).toEqual({
-      kind: 'monthlySummary',
-      targetDate: '2027-12-31',
-      scheduledAt: Date.parse('2027-12-31T12:00:00Z'),
-    });
+  it.each([
+    ['2028-01-01T00:00:00Z', '2027-12-31'],
+    ['2027-03-01T00:00:00Z', '2027-02-28'],
+    ['2028-03-01T00:00:00Z', '2028-02-29'],
+  ])('配信日%sの前月末%sを対象にする', (scheduledTime, targetDate) => {
+    const trigger = { kind: 'monthlySummary' as const, targetDate };
+    const scheduledAt = Date.parse(scheduledTime);
+    expect(fromScheduledTime(trigger.kind, scheduledTime)).toEqual({ ...trigger, scheduledAt });
+    expect(notificationWindow(trigger, new Date(scheduledAt - 1)).status).toBe('early');
+    expect(notificationWindow(trigger, new Date(scheduledAt)).status).toBe('active');
+    expect(notificationWindow(trigger, new Date(scheduledAt + 900000)).status).toBe('expired');
   });
-  it('非月末21時は正常省略', () => {
-    expect(fromScheduledTime('monthlySummary', '2027-12-30T12:00:00Z')).toBeUndefined();
+  it.each(['2027-12-31T12:00:00Z', '2028-01-02T00:00:00Z'])('初日以外は正常省略', (time) => {
+    expect(fromScheduledTime('monthlySummary', time)).toBeUndefined();
   });
   it.each([-1, 0, 899999, 900000])('変更後の予定時刻との差%sミリ秒を分類', (offset) => {
     const scheduledTime = '2027-01-30T15:30:00Z';

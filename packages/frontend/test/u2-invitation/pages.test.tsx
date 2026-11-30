@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiFailure } from '../../src/api/client';
+import { ApiFailure, getMonthlySummarySettings } from '../../src/api/client';
 import type { Authorized } from '../../src/hooks/useSession';
 import { FamilySettingsPage } from '../../src/pages/FamilySettingsPage';
 import { InvitationPage } from '../../src/pages/InvitationPage';
@@ -15,7 +15,8 @@ const MEMBERS = [{ userId: 'u1', displayName: '花子', role: 'admin' }];
 /** 呼び出しごとに用意した結果を順に返す（Error なら失敗にする） */
 function scripted(results: unknown[]): Authorized {
   let index = 0;
-  return (async () => {
+  return (async (operation) => {
+    if (operation === getMonthlySummarySettings) return { enabled: true };
     const result = results[index++];
     if (result instanceof Error) throw result;
     return result;

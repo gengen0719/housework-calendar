@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import type { NotificationTrigger, NotificationReason } from '@housework/shared';
+import { jstDateOf, type NotificationTrigger, type NotificationReason } from '@housework/shared';
 import type { NotificationDispatch } from '../models';
 import * as store from '../repositories/notificationRepository';
 import { getPayload } from '../repositories/notificationPayloadRepository';
@@ -95,7 +95,8 @@ export async function dispatchFamily(
         ? await prepareContent(ctx, job.kind, job.targetDate)
         : {
             reason:
-              destination.reason === 'DAILY_REMINDER_DISABLED'
+              destination.reason === 'DAILY_REMINDER_DISABLED' ||
+              destination.reason === 'MONTHLY_SUMMARY_DISABLED'
                 ? ('disabled' as const)
                 : ('unregistered' as const),
           };
@@ -114,7 +115,7 @@ export async function dispatchFamily(
       const payload =
         prepared.text && destination.ok
           ? {
-              scheduledDate: job.targetDate,
+              scheduledDate: jstDateOf(new Date(fresh.scheduledAt)),
               dispatchKey: fresh.retryKey,
               scheduledAt: window.scheduledAt,
               ttl: Math.floor(window.scheduledAt / 1000) + 86400,
@@ -140,7 +141,11 @@ export async function dispatchFamily(
       return { outcome: 'retry', at: record.leaseUntil };
     if (record.nextAttemptAt && record.nextAttemptAt > now())
       return { outcome: 'retry', at: record.nextAttemptAt };
-    const payload = await getPayload(record.targetDate, record.retryKey, now());
+    const payload = await getPayload(
+      jstDateOf(new Date(record.scheduledAt)),
+      record.retryKey,
+      now(),
+    );
     if (!payload) {
       await store.replaceDispatch(record, {
         ...record,
@@ -151,7 +156,11 @@ export async function dispatchFamily(
       return { outcome: 'failed' };
     }
     const destination = await family.getNotificationGroup(ctx, job.kind);
-    if (!destination.ok && destination.reason === 'DAILY_REMINDER_DISABLED') {
+    if (
+      !destination.ok &&
+      (destination.reason === 'DAILY_REMINDER_DISABLED' ||
+        destination.reason === 'MONTHLY_SUMMARY_DISABLED')
+    ) {
       const skipped = await store.replaceDispatch(record, {
         ...record,
         state: 'skipped',

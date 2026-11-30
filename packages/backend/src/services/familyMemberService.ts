@@ -711,11 +711,18 @@ export async function unregisterNotificationGroupByGroup(
 export async function getNotificationGroup(
   ctx: FamilyScope,
   kind?: NotificationKind,
-): Promise<Result<string, 'NOTIFICATION_GROUP_NOT_REGISTERED' | 'DAILY_REMINDER_DISABLED'>> {
+): Promise<
+  Result<
+    string,
+    'NOTIFICATION_GROUP_NOT_REGISTERED' | 'DAILY_REMINDER_DISABLED' | 'MONTHLY_SUMMARY_DISABLED'
+  >
+> {
   const family = await familyRepository.findById(ctx.familyId, { consistent: true });
   if (!family) throw new Error(`利用者の家族の記録が見つかりません: ${ctx.familyId}`);
   if (kind === 'dailyReminder' && family.dailyReminderEnabled === false)
     return err('DAILY_REMINDER_DISABLED');
+  if (kind === 'monthlySummary' && family.monthlySummaryEnabled === false)
+    return err('MONTHLY_SUMMARY_DISABLED');
   return family.notificationGroupId
     ? ok(family.notificationGroupId)
     : err('NOTIFICATION_GROUP_NOT_REGISTERED');

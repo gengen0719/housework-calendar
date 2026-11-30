@@ -25,6 +25,15 @@ describe('通知のキュー', () => {
   it('正しい仕事を読む', () => {
     expect(parseJob(job)).toEqual(job);
   });
+  it('翌月初日に予定された月次通知をキューから読む', () => {
+    const monthly = {
+      ...job,
+      kind: 'monthlySummary',
+      scheduledAt: Date.parse('2027-02-01T00:00:00Z'),
+    };
+    expect(parseJob(monthly)).toEqual(monthly);
+    expect(() => parseJob({ ...monthly, targetDate: '2027-02-28' })).toThrow('INVALID_JOB');
+  });
   it('既知の待ち時刻まで可視性を延ばす', async () => {
     sqs.on(ChangeMessageVisibilityCommand).resolves({});
     await defer('receipt', 5500, 0);
