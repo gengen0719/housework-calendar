@@ -9,6 +9,7 @@ import { deleteAdjustment, listAdjustments } from '../handlers/allowances/manage
 import { createChoreType } from '../handlers/choreType/create';
 import { listChoreTypes } from '../handlers/choreType/list';
 import { removeChoreType } from '../handlers/choreType/remove';
+import { saveChoreTypeOrder } from '../handlers/choreType/saveOrder';
 import { setChoreTypeActive } from '../handlers/choreType/setActive';
 import { updateChoreType } from '../handlers/choreType/update';
 import { createFamily } from '../handlers/family/createFamily';
@@ -150,6 +151,11 @@ export const routes: Record<string, Route> = {
   'GET /v1/chore-types': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
     return { status: 200, body: await listChoreTypes(auth) };
+  },
+  'PUT /v1/chore-types': async ({ event, config, now }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    await saveChoreTypeOrder(auth, () => readJsonBody(event));
+    return { status: 204, body: undefined };
   },
   'POST /v1/chore-types': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
