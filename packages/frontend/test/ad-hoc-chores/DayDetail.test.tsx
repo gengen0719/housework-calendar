@@ -37,7 +37,15 @@ describe('Given 日付詳細 / When 臨時依頼 / Then 内容と担当を選ぶ
     fireEvent.click(screen.getByRole('button', { name: '臨時のお手伝いを依頼' }));
     expect(await screen.findByRole('option', { name: 'お昼ご飯（100円）' })).toBeInTheDocument();
   });
-  it('FR1: 過去日と子供には追加入口を出さない', () => {
+  it.each(['2027-01-12', '2026-12-31'])('未確定の過去日 %s に追加入口を出す', (date) => {
+    render(<DayDetail {...props} date={date} />);
+    expect(screen.getByRole('button', { name: '臨時のお手伝いを依頼' })).toBeVisible();
+  });
+  it('確定済みの過去日には追加入口を出さない', () => {
+    render(<DayDetail {...props} date="2026-12-31" confirmed />);
+    expect(screen.queryByRole('button', { name: '臨時のお手伝いを依頼' })).toBeNull();
+  });
+  it('FR1: 子供には追加入口を出さない', () => {
     render(<DayDetail {...props} isAdmin={false} />);
     expect(screen.queryByText('臨時のお手伝いを依頼')).toBeNull();
   });
