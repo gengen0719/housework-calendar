@@ -3,7 +3,7 @@ import { Button, Chip, IconButton, Stack, TextField, Typography } from '@mui/mat
 import {
   NO_DUTY_LABEL,
   getMessage,
-  isEditableMonth,
+  isAdhocDutyMonth,
   type CalendarChild,
   type Duty,
 } from '@housework/shared';
@@ -55,12 +55,7 @@ export function DayDetail({
   onClose,
 }: Props) {
   const [adding, setAdding] = useState(false);
-  const canAdd =
-    isAdmin &&
-    !confirmed &&
-    Boolean(today) &&
-    date >= today &&
-    isEditableMonth(date.slice(0, 7), today);
+  const canAdd = isAdmin && !confirmed && isAdhocDutyMonth(date.slice(0, 7), today);
   return (
     <Stack
       component="section"

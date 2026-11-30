@@ -78,12 +78,27 @@ describe('Given 臨時用マスタ / When 日付に依頼 / Then 通常割り当
     expect(month.hasAssignment).toBe(false);
     expect(month.duties).toHaveLength(1);
   });
-  it.each(['2027-01-12', '2027-03-01'])('FR1: 範囲外の日 %s は追加しない', async (date) => {
-    expect((await callAs('mother', 'POST', '/v1/duties', { ...payload(), date })).statusCode).toBe(
-      422,
-    );
+  it.each(['2027-01-12', '2026-12-31'])('未確定の過去日 %s に追加できる', async (date) => {
+    const result = await callAs('mother', 'POST', '/v1/duties', { ...payload(), date });
+    expect(result.statusCode).toBe(201);
+    expect(JSON.parse(String(result.body))).toMatchObject({ date, adhoc: true, status: 'todo' });
+    expect(dutyItems(state.world.calendar)).toHaveLength(1);
+  });
+  it.each(['2027-01-12', '2026-12-31'])('確定済みの過去日 %s は追加できない', async (date) => {
+    seedMonthState(state.world.calendar, date.slice(0, 7), true);
+    const result = await callAs('mother', 'POST', '/v1/duties', { ...payload(), date });
+    expect(result.statusCode).toBe(409);
     expect(dutyItems(state.world.calendar)).toHaveLength(0);
   });
+  it.each(['2027-03-01', '2026-02-30', '2026-00-01'])(
+    'FR1: 範囲外の日 %s は追加しない',
+    async (date) => {
+      expect(
+        (await callAs('mother', 'POST', '/v1/duties', { ...payload(), date })).statusCode,
+      ).toBe(422);
+      expect(dutyItems(state.world.calendar)).toHaveLength(0);
+    },
+  );
   it('NFR1: 子供・通常種類・確定月は拒否する', async () => {
     expect((await callAs('taro', 'POST', '/v1/duties', payload())).statusCode).toBe(403);
     expect(

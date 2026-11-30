@@ -87,3 +87,8 @@ export function isEditableMonth(month: string, today: string): boolean {
   const thisMonth = monthOfDate(today);
   return month === thisMonth || month === shiftMonth(thisMonth, 1);
 }
+
+/** 臨時のお手伝いは過去の月から来月まで追加できる。月の確定状態は呼び出し元で確認する。 */
+export function isAdhocDutyMonth(month: string, today: string): boolean {
+  return Boolean(today) && month <= shiftMonth(monthOfDate(today), 1);
+}
