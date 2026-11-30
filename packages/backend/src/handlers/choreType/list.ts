@@ -9,5 +9,5 @@ import * as choreTypeService from '../../services/choreTypeService';
  */
 export async function listChoreTypes(auth: AuthContext): Promise<ChoreType[]> {
   const ctx = requireMembership(auth);
-  return choreTypeService.list(ctx);
+  return choreTypeService.list(ctx, true);
 }

@@ -21,6 +21,7 @@ import type {
   MonthCalendar,
   NotificationGroupView,
   Reason,
+  SaveChoreTypeOrderRequest,
   SaveAssignmentRequest,
   StatusChangeRequest,
   StatusChangeResponse,
@@ -170,6 +171,10 @@ export function createAdhocDuty(
 /** お手伝いの種類の一覧（家族のメンバー全員が見られる。「使う」が先、「使わない」があと。BR5.11） */
 export function listChoreTypes(token: string): Promise<ChoreType[]> {
   return request('GET', '/v1/chore-types', { token });
+}
+
+export function saveChoreTypeOrder(token: string, input: SaveChoreTypeOrderRequest): Promise<void> {
+  return request('PUT', '/v1/chore-types', { token, body: input });
 }
 
 /** 種類を登録する（管理者だけ。識別子は操作ごとに 1 回だけ作り、送り直しでも同じ値を使う） */

@@ -96,6 +96,12 @@ export interface SetChoreTypeActiveRequest {
   active: boolean;
 }
 
+export interface SaveChoreTypeOrderRequest {
+  purpose: NonNullable<ChoreType['purpose']>;
+  active: boolean;
+  choreTypeIds: string[];
+}
+
 /** 担当の状態（未・済・×） */
 export type DutyStatus = 'todo' | 'done' | 'skipped';
 

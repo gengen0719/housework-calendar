@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { docClient, tables } from '../lib/dynamoClient';
 import { logger } from '../lib/logger';
+import type { SaveChoreTypeOrderRequest } from '@housework/shared';
 import type { ChoreTypeRecord } from '../models';
 import * as requestRecordRepository from './requestRecordRepository';
 
@@ -74,6 +75,43 @@ export async function listByFamily(familyId: string): Promise<ChoreTypeRecord[]>
     startKey = page.LastEvaluatedKey;
   } while (startKey);
   return records;
+}
+
+const orderSortKey = 'DISPLAY_ORDER';
+
+export function displayOrderField(purpose: ChoreTypeRecord['purpose'], active: boolean): string {
+  return `${purpose ?? 'regular'}_${active ? 'active' : 'inactive'}`;
+}
+
+export async function findDisplayOrders(familyId: string): Promise<Record<string, string[]>> {
+  const result = await docClient.send(
+    new GetCommand({
+      TableName: tables.choreTypes(),
+      Key: { familyId, sk: orderSortKey },
+      ConsistentRead: true,
+    }),
+  );
+  return {
+    regular_active: result.Item?.regular_active ?? [],
+    regular_inactive: result.Item?.regular_inactive ?? [],
+    adhoc_active: result.Item?.adhoc_active ?? [],
+    adhoc_inactive: result.Item?.adhoc_inactive ?? [],
+  };
+}
+
+export async function saveDisplayOrder(
+  familyId: string,
+  { purpose, active, choreTypeIds }: SaveChoreTypeOrderRequest,
+): Promise<void> {
+  await docClient.send(
+    new UpdateCommand({
+      TableName: tables.choreTypes(),
+      Key: { familyId, sk: orderSortKey },
+      UpdateExpression: 'SET #order = :ids',
+      ExpressionAttributeNames: { '#order': displayOrderField(purpose, active) },
+      ExpressionAttributeValues: { ':ids': choreTypeIds },
+    }),
+  );
 }
 
 /** 種類を 1 つ読む。ほかの家族の種類は、キーに家族が入るので「ない」と同じ（undefined）。 */
