@@ -21,9 +21,9 @@ function scheduleTime(value: unknown, fallback: string): string {
   return time;
 }
 
-function dailyCron(time: string): string {
+function scheduleCron(time: string, dayOfMonth: string): string {
   const [hour, minute] = time.split(':').map(Number);
-  return `cron(${minute} ${hour} * * ? *)`;
+  return `cron(${minute} ${hour} ${dayOfMonth} * ? *)`;
 }
 
 interface Props extends AppStackProps {
@@ -55,7 +55,7 @@ export class NotificationConstruct extends Construct {
     if (props.reservedConcurrency !== undefined && props.reservedConcurrency < 3 && enabled)
       throw new Error('通知の予約並行数は3以上が必要です');
     const dailyTime = scheduleTime(this.node.tryGetContext('notificationDailyTime'), '16:00');
-    const monthlyTime = scheduleTime(this.node.tryGetContext('notificationMonthlyTime'), '21:00');
+    const monthlyTime = scheduleTime(this.node.tryGetContext('notificationMonthlyTime'), '09:00');
     const dlq = new sqs.Queue(this, 'DeadLetterQueue', {
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
@@ -250,7 +250,7 @@ export class NotificationConstruct extends Construct {
     const schedules: [string, string, Record<string, string>][] = [
       [
         'Daily',
-        dailyCron(dailyTime),
+        scheduleCron(dailyTime, '*'),
         {
           operation: 'scheduled',
           kind: 'dailyReminder',
@@ -259,7 +259,7 @@ export class NotificationConstruct extends Construct {
       ],
       [
         'Monthly',
-        dailyCron(monthlyTime),
+        scheduleCron(monthlyTime, '1'),
         {
           operation: 'scheduled',
           kind: 'monthlySummary',

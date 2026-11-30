@@ -1,6 +1,6 @@
 # お知らせ運用手順
 
-U11では外向き通知とバックアップを分離しました。`STAGING_BACKUPS_ENABLED` / `PRODUCTION_BACKUPS_ENABLED`を明示trueにすると、通知falseのまま既存03:00のバックアップだけ有効にできます。メール購読・実機試験・合算100円以下の予算確認はバックアップにも必要です。実行障害/DLQの警報アクションは有効、通知の欠測警報・SQS・日次/月末送信は無効のままです。省略時は従来の通知フラグを継承し、新規の既定は両方無効です。対象に調整表を追加し、表/prefixを分けて7日保存します。詳細と復元・読取互換な戻し方は[加算・減額の運用](adjustment-runbook.md)を参照してください。
+U11では外向き通知とバックアップを分離しました。`STAGING_BACKUPS_ENABLED` / `PRODUCTION_BACKUPS_ENABLED`を明示trueにすると、通知falseのまま既存03:00のバックアップだけ有効にできます。メール購読・実機試験・合算100円以下の予算確認はバックアップにも必要です。実行障害/DLQの警報アクションは有効、通知の欠測警報・SQS・日次/月次送信は無効のままです。省略時は従来の通知フラグを継承し、新規の既定は両方無効です。対象に調整表を追加し、表/prefixを分けて7日保存します。詳細と復元・読取互換な戻し方は[加算・減額の運用](adjustment-runbook.md)を参照してください。
 
 ## 有効化
 
@@ -14,9 +14,13 @@ GitHub変数の `STAGING_` / `PRODUCTION_` に続けて `NOTIFICATIONS_ENABLED`�
 
 ## 家族ごとの日次通知
 
-AWS コンソールで対象環境の DynamoDB の Families テーブルを開き、対象の `familyId` の項目に Boolean 型の `dailyReminderEnabled` を設定します。 `false` で停止、`true` または属性なしで有効です。月末のお小遣い通知や LINE グループの登録には影響しません。
+AWS コンソールで対象環境の DynamoDB の Families テーブルを開き、対象の `familyId` の項目に Boolean 型の `dailyReminderEnabled` を設定します。 `false` で停止、`true` または属性なしで有効です。お小遣いのまとめ通知や LINE グループの登録には影響しません。
 
 コードの配備後は、値の変更に再配備は不要です。通知処理が値を読み取った時点で反映されます。再開後は次の通常予定から配信対象になり、停止中にスキップした通知は再送されません。
+
+## 家族ごとのお小遣いのまとめ通知
+
+家族の管理者は「家族の設定」の「お小遣いのまとめ通知」でオン・オフを切り替えます。未設定の家族はオンです。毎月1日の午前9時（日本時間）に、前月分を登録済みのLINEグループへ送ります。
 
 ## 停止と調査
 
@@ -26,7 +30,7 @@ AWS コンソールで対象環境の DynamoDB の Families テーブルを開�
 
 RUNは列挙完了とexpected/completedを持ち、0家族も完了になります。家族の完了マーカーで重複を数えません。5分以上未完了、SQS最古年齢120秒以上、watchdog失敗はNotifyHealthと定型メールで追います。watchdogが止まると欠測アラームになります。DLQは自動再投入しません。不正入力と期限切れを区別して原因を直し、古い仕事を別キーで送り直さないでください。
 
-通知時刻は [`infrastructure/cdk.json`](../infrastructure/cdk.json) の `context` にある `notificationDailyTime` と `notificationMonthlyTime` を JST の `HH:mm` で設定します（例 `17:30`）。既定値はそれぞれ `16:00` と `21:00` です。このファイルの値はステージングと本番の通常デプロイで使われ、Scheduler と watchdog に反映されます。通知の受付と送信期限は Scheduler が渡した予定時刻を起点に計算し、15分後に期限切れになります。
+通知時刻は [`infrastructure/cdk.json`](../infrastructure/cdk.json) の `context` にある `notificationDailyTime` と `notificationMonthlyTime` を JST の `HH:mm` で設定します（例 `17:30`）。既定値はそれぞれ `16:00` と `09:00` です。このファイルの値はステージングと本番の通常デプロイで使われ、Scheduler と watchdog に反映されます。通知の受付と送信期限は Scheduler が渡した予定時刻を起点に計算し、15分後に期限切れになります。
 
 ## 清掃と復旧
 

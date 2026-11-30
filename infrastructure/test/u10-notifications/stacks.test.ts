@@ -121,6 +121,12 @@ describe('通知の配備構成', () => {
     for (const r of resources('AWS::Scheduler::Schedule'))
       expect(r.Properties.ScheduleExpressionTimezone).toBe('Asia/Tokyo');
   });
+  it('お小遣いのまとめは毎月1日の午前9時', () => {
+    app().hasResourceProperties('AWS::Scheduler::Schedule', {
+      ScheduleExpression: 'cron(0 9 1 * ? *)',
+      ScheduleExpressionTimezone: 'Asia/Tokyo',
+    });
+  });
   it('柔軟枠はOFF', () => {
     for (const r of resources('AWS::Scheduler::Schedule'))
       expect(r.Properties.FlexibleTimeWindow).toEqual({ Mode: 'OFF' });

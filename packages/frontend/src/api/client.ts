@@ -20,6 +20,7 @@ import type {
   Member,
   MonthCalendar,
   NotificationGroupView,
+  MonthlySummarySettings,
   Reason,
   SaveAssignmentRequest,
   StatusChangeRequest,
@@ -123,6 +124,17 @@ export function listMembers(token: string): Promise<Member[]> {
 /** お知らせ先のグループの名前と登録した時刻。なければ null（家族のメンバー全員が見られる。グループ ID は返らない） */
 export function getNotificationGroup(token: string): Promise<NotificationGroupView | null> {
   return request('GET', '/v1/family/notification-group', { token });
+}
+
+export function getMonthlySummarySettings(token: string): Promise<MonthlySummarySettings> {
+  return request('GET', '/v1/family/monthly-summary-settings', { token });
+}
+
+export function setMonthlySummarySettings(
+  token: string,
+  enabled: boolean,
+): Promise<MonthlySummarySettings> {
+  return request('PUT', '/v1/family/monthly-summary-settings', { token, body: { enabled } });
 }
 
 /** いま使える招待。なければ null（管理者だけ。BR3.12） */

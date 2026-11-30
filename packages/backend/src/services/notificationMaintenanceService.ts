@@ -120,8 +120,9 @@ export async function watchdog(now: number): Promise<boolean> {
     const today = jstDateOf(new Date(now));
     const todayStart = Date.parse(`${today}T00:00:00+09:00`);
     const yesterday = jstDateOf(new Date(todayStart - 1));
+    const dayBeforeYesterday = jstDateOf(new Date(todayStart - 86_400_001));
     for (const kind of ['dailyReminder', 'monthlySummary'] as const) {
-      for (const targetDate of [yesterday, today]) {
+      for (const targetDate of [dayBeforeYesterday, yesterday, today]) {
         const scheduled = fromScheduledTime(kind, configuredScheduledTime({ kind, targetDate }));
         if (!scheduled) continue;
         const checkAt = scheduled.scheduledAt + 300_000;

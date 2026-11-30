@@ -27,6 +27,7 @@ interface RecordedCall {
   headers: Headers;
 }
 
+const SUMMARY_SETTINGS = '/v1/family/monthly-summary-settings';
 const PATH = '/v1/family/notification-group';
 const SESSION = { sessionToken: FAKE_SESSION_TOKEN, expiresAt: '2026-11-01T01:00:00.000Z' };
 const adminFamily = { familyId: 'fam-1', name: '田中家', role: 'admin' as const };
@@ -39,6 +40,7 @@ let calls: RecordedCall[];
 let notificationGroup: { status: number; body?: unknown };
 
 function installFakeApi(): void {
+  let monthlySummaryEnabled = true;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -55,6 +57,13 @@ function installFakeApi(): void {
         return respond(200, [{ ...HANAKO, role: 'admin' }]);
       }
       if (method === 'GET' && input === '/v1/family/invitation') return respond(200, null);
+      if (input === SUMMARY_SETTINGS) {
+        if (method === 'PUT') {
+          const body = JSON.parse(String(init?.body)) as { enabled: boolean };
+          monthlySummaryEnabled = body.enabled;
+        }
+        return respond(200, { enabled: monthlySummaryEnabled });
+      }
       const calendar = defaultCalendarResponse(method, input);
       if (calendar) return calendar;
       if (method === 'GET' && input === PATH) {
@@ -106,6 +115,30 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
     cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  Scenario('管理者がまとめ通知を切り替える', ({ Given, When, Then }) => {
+    Given('管理者が家族の設定を開く', async () => {
+      openAs('admin', null);
+      await goToSettings();
+    });
+    When('まとめ通知をオフにする', async () => {
+      const toggle = await screen.findByRole('switch', { name: 'お小遣いのまとめ通知' });
+      expect(toggle).toBeChecked();
+      fireEvent.click(toggle);
+      await waitFor(() => expect(toggle).not.toBeChecked());
+    });
+    Then('設定を開き直してもオフのままで、オンに戻せる', async () => {
+      fireEvent.click(screen.getByTestId('back-button'));
+      await goToSettings();
+      const toggle = await screen.findByRole('switch', { name: 'お小遣いのまとめ通知' });
+      expect(toggle).not.toBeChecked();
+      fireEvent.click(toggle);
+      await waitFor(() => expect(toggle).toBeChecked());
+      expect(calls.filter((c) => c.method === 'PUT' && c.path === SUMMARY_SETTINGS)).toHaveLength(
+        2,
+      );
+    });
   });
 
   Scenario(

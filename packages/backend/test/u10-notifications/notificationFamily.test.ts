@@ -1,6 +1,15 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
-import { DynamoDBDocumentClient, GetCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  ScanCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import {
+  getMonthlySummarySettings,
+  setMonthlySummarySettings,
+} from '../../src/handlers/family/monthlySummarySettings';
 import * as repo from '../../src/repositories/familyRepository';
 import * as calendarRepo from '../../src/repositories/calendarRepository';
 import {
@@ -75,6 +84,48 @@ describe('家族ごとの日次通知設定', () => {
       Key: ctx,
       ConsistentRead: true,
     });
+  });
+});
+describe('家族ごとのまとめ通知設定', () => {
+  const admin = { familyId: FAKE_U10_FAMILY_ID, userId: 'admin', role: 'admin' as const };
+  it.each([undefined, true, false])(
+    '設定 %s を表示し、まとめ通知にのみ適用する',
+    async (enabled) => {
+      const family = { familyId: admin.familyId };
+      db.on(GetCommand).resolves({
+        Item: { ...family, notificationGroupId: FAKE_U10_GROUP_ID, monthlySummaryEnabled: enabled },
+      });
+      const registered = { ok: true, value: FAKE_U10_GROUP_ID };
+      expect(await getMonthlySummarySettings(admin)).toEqual({ enabled: enabled !== false });
+      expect(await getNotificationGroup(family, 'dailyReminder')).toEqual(registered);
+      expect(await getNotificationGroup(family, 'monthlySummary')).toEqual(
+        enabled === false ? { ok: false, reason: 'MONTHLY_SUMMARY_DISABLED' } : registered,
+      );
+    },
+  );
+
+  it.each([true, false])('管理者の家族の設定を %s に保存する', async (enabled) => {
+    db.on(UpdateCommand).resolves({});
+    expect(await setMonthlySummarySettings(admin, () => ({ enabled }))).toEqual({ enabled });
+    expect(db.commandCalls(UpdateCommand)[0]?.args[0].input).toMatchObject({
+      Key: { familyId: admin.familyId },
+      UpdateExpression: 'SET monthlySummaryEnabled = :enabled',
+      ConditionExpression: 'attribute_exists(familyId)',
+      ExpressionAttributeValues: { ':enabled': enabled },
+    });
+  });
+
+  it('子供や別の家族を指定するリクエストは保存できない', async () => {
+    await expect(
+      setMonthlySummarySettings({ ...admin, role: 'child' }, () => ({ enabled: false })),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      setMonthlySummarySettings(admin, () => ({
+        enabled: false,
+        familyId: FAKE_U10_OTHER_FAMILY_ID,
+      })),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(db.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 });
 describe('通知用の日付読取', () => {
