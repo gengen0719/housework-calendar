@@ -9,11 +9,16 @@ import { deleteAdjustment, listAdjustments } from '../handlers/allowances/manage
 import { createChoreType } from '../handlers/choreType/create';
 import { listChoreTypes } from '../handlers/choreType/list';
 import { removeChoreType } from '../handlers/choreType/remove';
+import { saveChoreTypeOrder } from '../handlers/choreType/saveOrder';
 import { setChoreTypeActive } from '../handlers/choreType/setActive';
 import { updateChoreType } from '../handlers/choreType/update';
 import { createFamily } from '../handlers/family/createFamily';
 import { getMe } from '../handlers/family/getMe';
 import { getNotificationGroup } from '../handlers/family/getNotificationGroup';
+import {
+  getMonthlySummarySettings,
+  setMonthlySummarySettings,
+} from '../handlers/family/monthlySummarySettings';
 import { listMembers } from '../handlers/family/listMembers';
 import { createInvitation } from '../handlers/invitation/create';
 import { acceptInvitation } from '../handlers/invitation/accept';
@@ -151,6 +156,11 @@ export const routes: Record<string, Route> = {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
     return { status: 200, body: await listChoreTypes(auth) };
   },
+  'PUT /v1/chore-types': async ({ event, config, now }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    await saveChoreTypeOrder(auth, () => readJsonBody(event));
+    return { status: 204, body: undefined };
+  },
   'POST /v1/chore-types': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
     return {
@@ -243,6 +253,14 @@ export const routes: Record<string, Route> = {
   'GET /v1/family/notification-group': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
     return { status: 200, body: await getNotificationGroup(auth) };
+  },
+  'GET /v1/family/monthly-summary-settings': async ({ event, config, now }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    return { status: 200, body: await getMonthlySummarySettings(auth), headers: NO_STORE_HEADERS };
+  },
+  'PUT /v1/family/monthly-summary-settings': async ({ event, config, now }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    return { status: 200, body: await setMonthlySummarySettings(auth, () => readJsonBody(event)) };
   },
   'GET /v1/family/invitation': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);

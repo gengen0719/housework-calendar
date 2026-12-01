@@ -150,11 +150,13 @@ export async function auditCompletionChecks(cleanupAt: number): Promise<void> {
   // 予定から最大15分のScheduler再試行とLambda実行の猶予を確保する。
   const end = cleanupAt - 20 * 60_000;
   const start = end - 60 * 60_000;
-  const dates = new Set(
-    [start, end].map((instant) => jstDateOf(new Date(instant - COMPLETION_CHECK_DELAY_MS))),
-  );
   for (const kind of ['dailyReminder', 'monthlySummary'] as const) {
-    for (const targetDate of dates) {
+    // 月次通知の対象日は配信日の前日（前月末）。
+    const offset = COMPLETION_CHECK_DELAY_MS + (kind === 'monthlySummary' ? 86_400_000 : 0);
+    const targetDates = new Set(
+      [start, end].map((instant) => jstDateOf(new Date(instant - offset))),
+    );
+    for (const targetDate of targetDates) {
       const scheduled = fromScheduledTime(kind, configuredScheduledTime({ kind, targetDate }));
       if (!scheduled) continue;
       const checkAt = scheduled.scheduledAt + COMPLETION_CHECK_DELAY_MS;
@@ -183,8 +185,9 @@ export async function watchdog(now: number): Promise<boolean> {
     const today = jstDateOf(new Date(now));
     const todayStart = Date.parse(`${today}T00:00:00+09:00`);
     const yesterday = jstDateOf(new Date(todayStart - 1));
+    const dayBeforeYesterday = jstDateOf(new Date(todayStart - 86_400_001));
     for (const kind of ['dailyReminder', 'monthlySummary'] as const) {
-      for (const targetDate of [yesterday, today]) {
+      for (const targetDate of [dayBeforeYesterday, yesterday, today]) {
         const scheduled = fromScheduledTime(kind, configuredScheduledTime({ kind, targetDate }));
         if (!scheduled) continue;
         const checkAt = scheduled.scheduledAt + 300_000;

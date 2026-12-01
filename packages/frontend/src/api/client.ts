@@ -20,7 +20,9 @@ import type {
   Member,
   MonthCalendar,
   NotificationGroupView,
+  MonthlySummarySettings,
   Reason,
+  SaveChoreTypeOrderRequest,
   SaveAssignmentRequest,
   StatusChangeRequest,
   StatusChangeResponse,
@@ -125,6 +127,17 @@ export function getNotificationGroup(token: string): Promise<NotificationGroupVi
   return request('GET', '/v1/family/notification-group', { token });
 }
 
+export function getMonthlySummarySettings(token: string): Promise<MonthlySummarySettings> {
+  return request('GET', '/v1/family/monthly-summary-settings', { token });
+}
+
+export function setMonthlySummarySettings(
+  token: string,
+  enabled: boolean,
+): Promise<MonthlySummarySettings> {
+  return request('PUT', '/v1/family/monthly-summary-settings', { token, body: { enabled } });
+}
+
 /** いま使える招待。なければ null（管理者だけ。BR3.12） */
 export function getCurrentInvitation(token: string): Promise<InvitationView | null> {
   return request('GET', '/v1/family/invitation', { token });
@@ -170,6 +183,10 @@ export function createAdhocDuty(
 /** お手伝いの種類の一覧（家族のメンバー全員が見られる。「使う」が先、「使わない」があと。BR5.11） */
 export function listChoreTypes(token: string): Promise<ChoreType[]> {
   return request('GET', '/v1/chore-types', { token });
+}
+
+export function saveChoreTypeOrder(token: string, input: SaveChoreTypeOrderRequest): Promise<void> {
+  return request('PUT', '/v1/chore-types', { token, body: input });
 }
 
 /** 種類を登録する（管理者だけ。識別子は操作ごとに 1 回だけ作り、送り直しでも同じ値を使う） */

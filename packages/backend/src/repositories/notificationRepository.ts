@@ -130,7 +130,10 @@ export async function replaceDispatch(
     items.push({
       Delete: {
         TableName: payloadTable(),
-        Key: { scheduledDate: before.targetDate, dispatchKey: before.retryKey },
+        Key: {
+          scheduledDate: jstDateOf(new Date(before.scheduledAt)),
+          dispatchKey: before.retryKey,
+        },
       },
     });
   try {

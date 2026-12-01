@@ -8,6 +8,7 @@ import {
   type ChoreType,
   type Err,
   type Ok,
+  type SaveChoreTypeOrderRequest,
   type Result,
 } from '@housework/shared';
 import { logger } from '../lib/logger';
@@ -75,11 +76,22 @@ function requestTarget(input: ValidChoreTypeInput): string {
     .digest('hex');
 }
 
-function sortForDisplay(records: ChoreTypeRecord[]): ChoreTypeRecord[] {
-  // 「使う」を登録した順（createdAt、同じなら choreTypeId）、そのあとに「使わない」を同じ順（BR5.11）
+function sortForDisplay(
+  records: ChoreTypeRecord[],
+  orders: Record<string, string[]>,
+): ChoreTypeRecord[] {
+  const ranks = new Map<string, number>();
+  for (const record of records) {
+    const field = choreTypeRepository.displayOrderField(record.purpose, record.active);
+    const index = orders[field]?.indexOf(record.choreTypeId) ?? -1;
+    if (index >= 0) ranks.set(record.choreTypeId, index);
+  }
+  const rank = (record: ChoreTypeRecord) =>
+    ranks.get(record.choreTypeId) ?? Number.MAX_SAFE_INTEGER;
   return [...records].sort(
     (a, b) =>
       Number(b.active) - Number(a.active) ||
+      rank(a) - rank(b) ||
       a.createdAt.localeCompare(b.createdAt) ||
       a.choreTypeId.localeCompare(b.choreTypeId),
   );
@@ -99,9 +111,28 @@ function logRejected(ctx: FamilyContext, reason: string, choreTypeId?: string): 
  * 種類の一覧（C7 list、F1、BR5.11）。家族のメンバー全員が見られる（呼び出し側が requireMembership を通す）。
  * 「使わない」の種類も active つきで返す。
  */
-export async function list(ctx: FamilyScope): Promise<ChoreType[]> {
+export async function list(ctx: FamilyScope, useDisplayOrder = false): Promise<ChoreType[]> {
+  const [records, orders] = await Promise.all([
+    choreTypeRepository.listByFamily(ctx.familyId),
+    useDisplayOrder ? choreTypeRepository.findDisplayOrders(ctx.familyId) : {},
+  ]);
+  return sortForDisplay(records, orders).map(toView);
+}
+
+export async function saveDisplayOrder(
+  ctx: FamilyContext,
+  input: SaveChoreTypeOrderRequest,
+): Promise<Result<undefined, 'CHORE_TYPE_STATE_CHANGED'>> {
   const records = await choreTypeRepository.listByFamily(ctx.familyId);
-  return sortForDisplay(records).map(toView);
+  const group = records.filter(
+    (record) => (record.purpose ?? 'regular') === input.purpose && record.active === input.active,
+  );
+  const ids = new Set(input.choreTypeIds);
+  if (ids.size !== group.length || group.some((record) => !ids.has(record.choreTypeId))) {
+    return err('CHORE_TYPE_STATE_CHANGED');
+  }
+  await choreTypeRepository.saveDisplayOrder(ctx.familyId, input);
+  return ok(undefined);
 }
 
 /** 種類を 1 つ読む（強い整合性）。家族のキーで読むので、ほかの家族の種類は「ない」と同じ（BR5.10）。 */

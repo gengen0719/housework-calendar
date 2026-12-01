@@ -1,8 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, CircularProgress, List, ListItem, Stack, Typography } from '@mui/material';
+import {
+  Alert,
+  Button,
+  CircularProgress,
+  FormControlLabel,
+  List,
+  ListItem,
+  Stack,
+  Switch,
+  Typography,
+} from '@mui/material';
 import type { InvitationView, Member, Reason, Role } from '@housework/shared';
 import { getMessage, INVITATION_SHARE_TEXT } from '@housework/shared';
-import { ApiFailure, createInvitation, getCurrentInvitation, listMembers } from '../api/client';
+import {
+  ApiFailure,
+  createInvitation,
+  getCurrentInvitation,
+  getMonthlySummarySettings,
+  listMembers,
+  setMonthlySummarySettings,
+} from '../api/client';
 import type { NotificationGroupState } from '../hooks/useNotificationGroup';
 import type { Authorized } from '../hooks/useSession';
 import { formatExpiry } from '../invitation/formatExpiry';
@@ -48,6 +65,7 @@ export function FamilySettingsPage({
       </Typography>
       <MemberList authorized={authorized} />
       <NotificationGroupSection state={notificationGroup} />
+      {isAdmin && <MonthlySummarySection authorized={authorized} />}
       {isAdmin && <InvitationSection familyName={familyName} authorized={authorized} />}
       {isAdmin && onOpenAdhocChoreTypes && (
         <Button
@@ -93,6 +111,77 @@ function NotificationGroupSection({ state }: { state: NotificationGroupState | u
     <Typography data-testid="notification-group" sx={{ overflowWrap: 'anywhere' }}>
       {text}
     </Typography>
+  );
+}
+
+function MonthlySummarySection({ authorized }: { authorized: Authorized }) {
+  const [settings, setSettings] = useState<Loaded<boolean>>({ kind: 'loading' });
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  const fetchSettings = useCallback(async (): Promise<Loaded<boolean>> => {
+    try {
+      const { enabled } = await authorized(getMonthlySummarySettings);
+      return { kind: 'ready', value: enabled };
+    } catch {
+      return { kind: 'error' };
+    }
+  }, [authorized]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchSettings().then((next) => active && setSettings(next));
+    return () => {
+      active = false;
+    };
+  }, [fetchSettings]);
+
+  async function reload() {
+    setSettings({ kind: 'loading' });
+    setSettings(await fetchSettings());
+  }
+
+  async function save(enabled: boolean) {
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      const saved = await authorized((token) => setMonthlySummarySettings(token, enabled));
+      setSettings({ kind: 'ready', value: saved.enabled });
+    } catch {
+      setSaveFailed(true);
+      setSettings(await fetchSettings());
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Stack spacing={1}>
+      {settings.kind === 'loading' && (
+        <CircularProgress aria-label="まとめ通知の設定を読み込み中" />
+      )}
+      {settings.kind === 'error' && (
+        <Alert severity="error">
+          まとめ通知の設定を読み込めませんでした。
+          <Button color="inherit" onClick={() => void reload()}>
+            読み込み直す
+          </Button>
+        </Alert>
+      )}
+      {settings.kind === 'ready' && (
+        <FormControlLabel
+          control={
+            <Switch
+              checked={settings.value}
+              disabled={saving}
+              onChange={(_, checked) => void save(checked)}
+            />
+          }
+          label="お小遣いのまとめ通知"
+        />
+      )}
+      {saveFailed && <Alert severity="error">まとめ通知の設定を保存できませんでした。</Alert>}
+    </Stack>
   );
 }
 

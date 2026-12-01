@@ -22,6 +22,7 @@ import {
   createChoreType,
   deleteChoreType,
   listChoreTypes,
+  saveChoreTypeOrder,
   setChoreTypeActive,
   updateChoreType,
 } from '../api/client';
@@ -87,6 +88,29 @@ export function ChoreTypesPage({ role, authorized, onBack, purpose = 'regular' }
     await refresh();
   }
 
+  async function move(group: ChoreType[], index: number, offset: -1 | 1) {
+    const nextIndex = index + offset;
+    const current = group[index];
+    const neighbor = group[nextIndex];
+    if (!current || !neighbor) return;
+    const choreTypeIds = group.map((choreType) => choreType.choreTypeId);
+    choreTypeIds[index] = neighbor.choreTypeId;
+    choreTypeIds[nextIndex] = current.choreTypeId;
+    setNotice(undefined);
+    setBusy(true);
+    try {
+      await authorized((token) =>
+        saveChoreTypeOrder(token, { purpose, active: current.active, choreTypeIds }),
+      );
+      await refresh();
+    } catch (e) {
+      setNotice(failureMessage(e));
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggleActive(choreType: ChoreType, active: boolean) {
     setConfirming(undefined);
     setNotice(undefined);
@@ -130,12 +154,15 @@ export function ChoreTypesPage({ role, authorized, onBack, purpose = 'regular' }
     if (list.kind === 'error') return <ErrorRetry onRetry={() => void reload()} />;
     const active = list.value.filter((c) => c.active);
     const inactive = list.value.filter((c) => !c.active);
-    const row = (c: ChoreType) => (
+    const row = (c: ChoreType, index: number, group: ChoreType[]) => (
       <ChoreTypeRow
         key={c.choreTypeId}
         choreType={c}
         isAdmin={isAdmin}
         busy={busy}
+        moveUp={index > 0 ? () => void move(group, index, -1) : undefined}
+        moveDown={index < group.length - 1 ? () => void move(group, index, 1) : undefined}
+        moveDisabled={busy || form !== undefined || confirming !== undefined}
         onEdit={() => {
           setNotice(undefined);
           setForm({ mode: 'edit', choreType: c });
@@ -235,6 +262,7 @@ export function ChoreTypesPage({ role, authorized, onBack, purpose = 'regular' }
         {isAdmin && !form && (
           <Button
             variant="contained"
+            disabled={busy}
             onClick={() => {
               setNotice(undefined);
               setForm({ mode: 'create' });
@@ -256,6 +284,9 @@ interface RowProps {
   choreType: ChoreType;
   isAdmin: boolean;
   busy: boolean;
+  moveUp: (() => void) | undefined;
+  moveDown: (() => void) | undefined;
+  moveDisabled: boolean;
   onEdit: () => void;
   onDeactivate: () => void;
   onActivate: () => void;
@@ -267,6 +298,9 @@ function ChoreTypeRow({
   choreType,
   isAdmin,
   busy,
+  moveUp,
+  moveDown,
+  moveDisabled,
   onEdit,
   onDeactivate,
   onActivate,
@@ -300,7 +334,35 @@ function ChoreTypeRow({
       )}
       {isAdmin && (
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-          <Button size="small" variant="outlined" onClick={onEdit} data-testid="edit-button">
+          {(moveUp || moveDown) && (
+            <>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={moveDisabled || !moveUp}
+                aria-label={`「${choreType.name}」を上へ移動`}
+                onClick={moveUp}
+              >
+                ↑ 上へ
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                disabled={moveDisabled || !moveDown}
+                aria-label={`「${choreType.name}」を下へ移動`}
+                onClick={moveDown}
+              >
+                ↓ 下へ
+              </Button>
+            </>
+          )}
+          <Button
+            size="small"
+            variant="outlined"
+            disabled={busy}
+            onClick={onEdit}
+            data-testid="edit-button"
+          >
             変更
           </Button>
           {choreType.active ? (

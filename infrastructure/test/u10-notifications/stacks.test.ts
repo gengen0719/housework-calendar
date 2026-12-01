@@ -10,7 +10,6 @@ beforeAll(() => {
     new App({
       context: {
         originVerifySecret: FAKE_ORIGIN_VERIFY_SECRET,
-        notificationMonthlyTime: '23:58',
         frontendDistPath: resolve('infrastructure', 'test', 'u10-notifications', 'fixtures'),
       },
     }),
@@ -62,7 +61,7 @@ describe('通知の配備構成', () => {
     expect(schedules.map((row) => row.ScheduleExpression)).not.toContain('rate(1 minute)');
     for (const [expression, kind] of [
       ['cron(5 16 * * ? *)', 'dailyReminder'],
-      ['cron(3 0 1 * ? *)', 'monthlySummary'],
+      ['cron(5 9 1 * ? *)', 'monthlySummary'],
     ]) {
       expect(schedules).toContainEqual(
         expect.objectContaining({
@@ -156,6 +155,12 @@ describe('通知の配備構成', () => {
   it('定時はAsia/Tokyo', () => {
     for (const r of resources('AWS::Scheduler::Schedule'))
       expect(r.Properties.ScheduleExpressionTimezone).toBe('Asia/Tokyo');
+  });
+  it('お小遣いのまとめは毎月1日の午前9時', () => {
+    app().hasResourceProperties('AWS::Scheduler::Schedule', {
+      ScheduleExpression: 'cron(0 9 1 * ? *)',
+      ScheduleExpressionTimezone: 'Asia/Tokyo',
+    });
   });
   it('柔軟枠はOFF', () => {
     for (const r of resources('AWS::Scheduler::Schedule'))

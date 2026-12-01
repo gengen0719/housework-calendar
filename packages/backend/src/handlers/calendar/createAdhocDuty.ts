@@ -1,4 +1,10 @@
-import { datesOfMonth, isEditableMonth, jstDateOf, type Duty } from '@housework/shared';
+import {
+  datesOfMonth,
+  isAdhocDutyMonth,
+  jstDateOf,
+  parseMonth,
+  type Duty,
+} from '@housework/shared';
 import { z } from 'zod';
 import { ApiError } from '../../lib/errors';
 import type { AuthContext } from '../../middleware/requireAuth';
@@ -19,7 +25,7 @@ export async function createAdhocDuty(auth: AuthContext, body: unknown, now: Dat
   const { date } = parsed.data;
   const month = date.slice(0, 7);
   const today = jstDateOf(now);
-  if (!isEditableMonth(month, today) || date < today || !datesOfMonth(month).includes(date))
+  if (!parseMonth(month) || !isAdhocDutyMonth(month, today) || !datesOfMonth(month).includes(date))
     throw new ApiError(422, 'MONTH_NOT_EDITABLE');
   return service.create(ctx, parsed.data, today, now);
 }

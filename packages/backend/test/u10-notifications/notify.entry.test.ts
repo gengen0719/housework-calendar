@@ -85,9 +85,9 @@ describe('通知の入口とキュー応答', () => {
     await handler({ operation });
     expect(spy).toHaveBeenCalled();
   });
-  it('日付をまたぐ月末の完了確認では通知予定日を参照する', async () => {
+  it('月次の完了確認が2日にずれても対象は前月末', async () => {
     const check = vi.spyOn(ops, 'checkCompletion').mockResolvedValue();
-    const scheduledTime = '2027-01-31T15:03:00Z';
+    const scheduledTime = '2027-02-01T15:03:00Z';
     await handler({ operation: 'checkCompletion', kind: 'monthlySummary', scheduledTime });
     expect(check).toHaveBeenCalledExactlyOnceWith(
       {

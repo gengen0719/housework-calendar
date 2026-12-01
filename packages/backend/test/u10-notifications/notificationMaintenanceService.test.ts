@@ -102,12 +102,15 @@ describe('予定時刻後の完了確認と欠測', () => {
     await auditCompletionChecks(cleanupAt);
     expect(alert.operationalAlert).not.toHaveBeenCalled();
   });
-  it('月末の確認が翌月の初日にずれた場合も検査する', async () => {
-    vi.stubEnv('NOTIFICATION_MONTHLY_TIME', '23:58');
+  it.each([
+    ['09:00', '2027-02-01T10:00:00+09:00'],
+    ['23:58', '2027-02-02T01:00:00+09:00'],
+  ])('月次通知が%s配信の場合も前月末の確認を検査する', async (time, cleanupTime) => {
+    vi.stubEnv('NOTIFICATION_MONTHLY_TIME', time);
     doc.on(GetCommand).resolves({});
     doc.on(PutCommand).resolves({});
     doc.on(UpdateCommand).resolves({});
-    await auditCompletionChecks(Date.parse('2027-01-31T16:00:00Z'));
+    await auditCompletionChecks(Date.parse(cleanupTime));
     expect(alert.operationalAlert).toHaveBeenCalledWith(
       'notify',
       'completionCheckMissing',
@@ -198,17 +201,17 @@ describe('起動と滞留の見守り', () => {
       );
 
       expect(await watchdog(now + 86_400_000)).toBe(false);
-      expect(missingAlerts().at(-1)).toEqual([
-        'notify',
-        'runMissing',
-        { ...daily, targetDate: '2027-02-01' },
+      expect(missingAlerts().slice(1)).toEqual([
+        ['notify', 'runMissing', { ...daily, targetDate: '2027-02-01' }],
+        ['notify', 'runMissing', { ...daily, kind: 'monthlySummary' }],
       ]);
-      expect(missingAlerts()).toHaveLength(2);
     });
 
-    it('月末は日次と月次を別々に記録する', async () => {
+    it('月末の日次と翌月初日の月次を別々に記録する', async () => {
       await watchdog(now);
-      await watchdog(now + 5 * 3600_000);
+      await watchdog(Date.parse('2027-02-01T09:04:59+09:00'));
+      expect(missingAlerts()).toEqual([['notify', 'runMissing', daily]]);
+      await watchdog(Date.parse('2027-02-01T09:05:00+09:00'));
       expect(missingAlerts()).toEqual([
         ['notify', 'runMissing', daily],
         ['notify', 'runMissing', { ...daily, kind: 'monthlySummary' }],
@@ -217,7 +220,7 @@ describe('起動と滞留の見守り', () => {
 
     it.each([
       ['dailyReminder', 'NOTIFICATION_DAILY_TIME', '23:55', '2027-02-01T00:00:00+09:00'],
-      ['monthlySummary', 'NOTIFICATION_MONTHLY_TIME', '23:58', '2027-02-01T00:03:00+09:00'],
+      ['monthlySummary', 'NOTIFICATION_MONTHLY_TIME', '23:58', '2027-02-02T00:03:00+09:00'],
     ])('日付をまたいで予定から5分後に%sを監視する', async (kind, env, time, checkAt) => {
       vi.stubEnv(env, time);
       const trigger = { kind, targetDate: '2027-01-31' };

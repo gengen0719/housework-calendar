@@ -64,6 +64,10 @@ export interface InvitationPreview {
   expiresAt: string;
 }
 
+export interface MonthlySummarySettings {
+  enabled: boolean;
+}
+
 /** GET /v1/family/notification-group（U3）。グループ ID は含めない。registeredAt は UTC の ISO 8601。お知らせ先がないときの本文は null */
 export interface NotificationGroupView {
   groupName: string | null;
@@ -94,6 +98,12 @@ export interface ChoreTypeInput {
 /** PATCH /v1/chore-types/:choreTypeId の本文（U4） */
 export interface SetChoreTypeActiveRequest {
   active: boolean;
+}
+
+export interface SaveChoreTypeOrderRequest {
+  purpose: NonNullable<ChoreType['purpose']>;
+  active: boolean;
+  choreTypeIds: string[];
 }
 
 /** 担当の状態（未・済・×） */
