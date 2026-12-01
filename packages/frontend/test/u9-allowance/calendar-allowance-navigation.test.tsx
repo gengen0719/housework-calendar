@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CalendarPage } from '../../src/pages/CalendarPage';
 import { authorized } from './helpers/view';
@@ -43,8 +43,8 @@ it('月の確定後に金額の確認先が表示される', async () => {
   fireEvent.click(await screen.findByTestId('month-confirm-button'));
   fireEvent.click(await screen.findByTestId('month-confirm-confirm-button'));
   await screen.findByTestId('confirmed-label');
-  const button = screen.getByRole('button', { name: 'この月のお小遣いを確認' });
-  await waitFor(() => expect(button).toBeEnabled());
+  const button = await screen.findByRole('button', { name: 'この月のお小遣いを確認' });
+  expect(button).toBeEnabled();
   fireEvent.click(button);
   expect(open).toHaveBeenCalledWith('2026-11');
 });
