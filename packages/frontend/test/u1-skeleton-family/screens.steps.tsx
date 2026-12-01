@@ -106,6 +106,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
   });
   AfterEachScenario(() => {
     cleanup();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -148,6 +149,8 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
       );
       And('画面の読み込みが終わっている', loaded);
       When('「家族を作る」を押して家族の名前「田中家」を入れて保存する', async () => {
+        // UTC では 11 月、日本時間では 12 月になる月初の境界を使う。
+        vi.setSystemTime(new Date('2026-11-30T15:00:00.000Z'));
         routes['POST /v1/families'] = () => ({ status: 201, body: family('田中家') });
         enterFamilyName('田中家');
         fireEvent.click(screen.getByTestId('save-family-button'));
@@ -155,10 +158,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
       Then('家族の名前「田中家」と今月のカレンダーの枠が出る', async () => {
         expect(await screen.findByTestId('calendar-page')).toBeInTheDocument();
         expect(screen.getByTestId('family-name')).toHaveTextContent('田中家');
-        const now = new Date();
-        expect(screen.getByTestId('calendar-month')).toHaveTextContent(
-          `${now.getFullYear()}年${now.getMonth() + 1}月`,
-        );
+        expect(screen.getByTestId('calendar-month')).toHaveTextContent('2026年12月');
         expect(await screen.findByTestId('calendar-grid')).toBeInTheDocument();
       });
       And('家族を作る要求には操作ごとの識別子が付いている', () => {
