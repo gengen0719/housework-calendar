@@ -34,7 +34,6 @@ jobs:
       - run: npm ci
 
       - name: カバレッジの生成
-        if: github.event_name != 'pull_request'
         run: |
           npm test
           test -s coverage/lcov.info
@@ -47,4 +46,4 @@ jobs:
           args: >-
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
-            ${{ github.event_name != 'pull_request' && '-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info' || '' }}
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info

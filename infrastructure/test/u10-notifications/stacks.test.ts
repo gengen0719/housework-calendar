@@ -29,8 +29,8 @@ describe('通知の配備構成', () => {
     for (const env of ['staging', 'production'])
       templates[`Housework-${env}-Data`]!.resourceCountIs('AWS::DynamoDB::Table', 11);
   });
-  it('通知処理と運用鍵の作成を含めてLambdaは6つ', () =>
-    app().resourceCountIs('AWS::Lambda::Function', 6));
+  it('通知処理と運用鍵の作成を含めてLambdaは7つ', () =>
+    app().resourceCountIs('AWS::Lambda::Function', 7));
   it.each(['staging', 'production'])('%sの通知を環境固有の運用鍵の作成後に配備する', (env) => {
     const template = templates[`Housework-${env}-App`]!;
     const keyResources = template.findResources('Custom::NotificationOperationalKey');
@@ -57,9 +57,41 @@ describe('通知の配備構成', () => {
   it('キューはWorkとDLQの2つ', () => app().resourceCountIs('AWS::SQS::Queue', 2));
   it('予定は5つ', () => app().resourceCountIs('AWS::Scheduler::Schedule', 5));
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
+  it.each(['staging', 'production'])('%sのWebバケットのバージョニングを有効にする', (env) => {
+    const template = templates[`Housework-${env}-App`]!;
+    template.hasResourceProperties('AWS::S3::Bucket', {
+      VersioningConfiguration: { Status: 'Enabled' },
+    });
+  });
+  it.each(['staging', 'production'])('%sのSNSを暗号化してアラームを配信する', (env) => {
+    const template = templates[`Housework-${env}-App`]!;
+    template.hasResourceProperties('AWS::SNS::Topic', {
+      KmsMasterKeyId: Match.anyValue(),
+    });
+    const [topic] = Object.values(template.findResources('AWS::SNS::Topic'));
+    expect(JSON.stringify(topic!.Properties.KmsMasterKeyId)).toContain('alias/aws/sns');
+    template.resourceCountIs('AWS::KMS::Key', 0);
+    const [publisherId] = Object.keys(template.findResources('AWS::Lambda::Function')).filter(
+      (id) => id.startsWith('NotificationsAlarmPublisher'),
+    );
+    const permissions = Object.values(template.findResources('AWS::Lambda::Permission')).filter(
+      (resource) => resource.Properties.Principal === 'lambda.alarms.cloudwatch.amazonaws.com',
+    );
+    expect(permissions).toHaveLength(5);
+    for (const permission of permissions) {
+      expect(permission.Properties).toMatchObject({
+        Action: 'lambda:InvokeFunction',
+        FunctionName: { 'Fn::GetAtt': [publisherId, 'Arn'] },
+      });
+      expect(permission.Properties.SourceArn).toBeDefined();
+    }
+    for (const alarm of Object.values(template.findResources('AWS::CloudWatch::Alarm'))) {
+      expect(alarm.Properties.AlarmActions).toEqual([{ 'Fn::GetAtt': [publisherId, 'Arn'] }]);
+    }
+  });
   it('アラームは環境に5つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 5));
-  it('ログは運用鍵作成を含めて4グループで30日', () => {
-    app().resourceCountIs('AWS::Logs::LogGroup', 4);
+  it('ログはアラーム配信を含めて5グループで30日', () => {
+    app().resourceCountIs('AWS::Logs::LogGroup', 5);
     for (const row of resources('AWS::Logs::LogGroup'))
       expect(row.Properties.RetentionInDays).toBe(30);
   });

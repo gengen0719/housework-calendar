@@ -300,7 +300,7 @@ GitHub の **Settings → Secrets and variables → Actions** に以下を登録
 
 - `main` を対象とする同一リポジトリの PR を作成・再オープン・更新すると、SonarCloud が差分の指摘と Quality Gate を GitHub の PR に表示します。フォークと Dependabot の PR は SonarCloud の対象外で、通常の CI が実行されます。
 - `main` に push されるたびに、全テストを実行して生成した `coverage/lcov.info` を解析結果と一緒に送信します。初回は GitHub の **Actions → SonarCloud → Run workflow** で `main` を選ぶと、次のマージを待たずに基準となる解析を登録できます。
-- PR 解析では LCOV を送信しないため、PR の Quality Gate にカバレッジ条件がある場合は、その条件の判定に影響します。
+- PR 解析でも全テストを実行し、`coverage/lcov.info` を送信して差分のカバレッジを評価します。
 
 ## 反映の流れ
 
