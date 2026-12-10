@@ -52,7 +52,7 @@ CloudFront のドメイン（`xxxx.cloudfront.net`）は、AWS に反映する�
 
 自分で作る必要があるのは、**セッション用の鍵**と **CloudFront の秘密のヘッダーの値**の 2 つだけです。どちらも環境ごと（ステージングと本番）に別の値を作ります。
 
-**GitHub Actions の Secrets には、何も入れません。** AWS の権限は OIDC で一時的に受け取り、秘密の値はパラメータストアから読みます。
+**デプロイ用の GitHub Actions Secrets は不要です。** AWS の権限は OIDC で一時的に受け取り、秘密の値はパラメータストアから読みます。
 
 ### 1. LINE のチャネルを作る
 
@@ -285,6 +285,22 @@ git config --local core.hooksPath .githooks
 ```
 
 GitHub 側でマージを強制的に止めるには、`main` の保護ルールで CI の `check` ジョブを必須ステータスチェックに指定します。
+
+## SonarCloud の設定
+
+SonarCloud（sonarcloud.io）でこの GitHub リポジトリをインポートし、PR に解析結果を表示できるように連携します。プロジェクトの **Automatic Analysis** が有効なら無効にして、GitHub Actions による解析に切り替えます。
+
+GitHub の **Settings → Secrets and variables → Actions** に以下を登録します。
+
+| 種別                | 名前                 | 値                                           |
+| ------------------- | -------------------- | -------------------------------------------- |
+| Repository variable | `SONAR_ORGANIZATION` | SonarCloud の Organization Key               |
+| Repository variable | `SONAR_PROJECT_KEY`  | SonarCloud の Project Key                    |
+| Repository secret   | `SONAR_TOKEN`        | 対象プロジェクトの解析実行権限を持つトークン |
+
+- `main` を対象とする同一リポジトリの PR を作成・再オープン・更新すると、SonarCloud が差分の指摘と Quality Gate を GitHub の PR に表示します。フォークと Dependabot の PR は SonarCloud の対象外で、通常の CI が実行されます。
+- `main` に push されるたびに、全テストを実行して生成した `coverage/lcov.info` を解析結果と一緒に送信します。初回は GitHub の **Actions → SonarCloud → Run workflow** で `main` を選ぶと、次のマージを待たずに基準となる解析を登録できます。
+- PR 解析では LCOV を送信しないため、PR の Quality Gate にカバレッジ条件がある場合は、その条件の判定に影響します。
 
 ## 反映の流れ
 
