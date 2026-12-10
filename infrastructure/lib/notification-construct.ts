@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { ArnFormat, CustomResource, Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as kms from 'aws-cdk-lib/aws-kms';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as sources from 'aws-cdk-lib/aws-lambda-event-sources';
@@ -68,7 +69,9 @@ export class NotificationConstruct extends Construct {
       retentionPeriod: Duration.days(1),
       deadLetterQueue: { queue: dlq, maxReceiveCount: 10 },
     });
-    const topic = new sns.Topic(this, 'AlertTopic');
+    const topic = new sns.Topic(this, 'AlertTopic', {
+      masterKey: kms.Alias.fromAliasName(this, 'SnsManagedKey', 'alias/aws/sns'),
+    });
     if (props.notificationEmail)
       topic.addSubscription(new subs.EmailSubscription(props.notificationEmail));
     const group = new logs.LogGroup(this, 'NotifyLogGroup', {
@@ -284,6 +287,23 @@ export class NotificationConstruct extends Construct {
           retryPolicy: { maximumEventAgeInSeconds: 900, maximumRetryAttempts: 2 },
         },
       });
+    // CloudWatch cannot publish directly to a topic encrypted with the AWS managed SNS key.
+    const alarmPublisher = new nodejs.NodejsFunction(this, 'AlarmPublisher', {
+      entry: resolve(import.meta.dirname, 'handlers', 'publish-alarm.ts'),
+      handler: 'handler',
+      depsLockFilePath: resolve(root, 'package-lock.json'),
+      projectRoot: root,
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 128,
+      timeout: Duration.seconds(10),
+      logGroup: new logs.LogGroup(this, 'AlarmPublisherLogGroup', {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+      environment: { ALERT_TOPIC_ARN: topic.topicArn },
+    });
+    topic.grantPublish(alarmPublisher);
     const alarm = (
       name: string,
       metric: cw.IMetric,
@@ -301,7 +321,7 @@ export class NotificationConstruct extends Construct {
         // backup-onlyでは外向き通知の欠測を警報にしない。実行障害/DLQのメールは有効。
         actionsEnabled: name === 'NotifyHealth' ? enabled : enabled || backupsEnabled,
       });
-      a.addAlarmAction(new actions.SnsAction(topic));
+      a.addAlarmAction(new actions.LambdaAction(alarmPublisher, { useUniquePermissionId: true }));
     };
     for (const [name, fn] of [
       ['ApiErrors', props.api],
