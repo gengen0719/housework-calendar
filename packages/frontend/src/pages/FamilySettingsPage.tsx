@@ -63,12 +63,7 @@ export function FamilySettingsPage({
       <Typography component="h1" variant="h5">
         家族の設定
       </Typography>
-      <Button
-        variant="text"
-        onClick={onBack}
-        sx={{ alignSelf: 'flex-start' }}
-        data-testid="back-button"
-      >
+      <Button variant="text" onClick={onBack} data-testid="back-button">
         カレンダーへ戻る
       </Button>
       <Stack spacing={1}>
@@ -395,6 +390,7 @@ function InvitationSection({
             variant="outlined"
             disabled={creating}
             onClick={() => setConfirming(true)}
+            fullWidth
             data-testid="regenerate-button"
           >
             招待用のリンクを作り直す
@@ -404,6 +400,7 @@ function InvitationSection({
             variant="contained"
             disabled={creating}
             onClick={() => void create()}
+            fullWidth
             data-testid="create-invitation-button"
           >
             招待用のリンクを作る
