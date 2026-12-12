@@ -26,12 +26,19 @@ export function SetupPage({ onCreateFamily }: Props) {
     if (!outcome.ok) setErrorMessage(getMessage(outcome.reason));
   }
 
+  const back = (
+    <Button disabled={saving} onClick={() => setMode('choose')}>
+      戻る
+    </Button>
+  );
+
   if (mode === 'waiting') {
     return (
       <Stack spacing={2} data-testid="waiting-page">
         <Typography component="h1" variant="h5">
           お母さんから届いた招待のリンクを開いてください
         </Typography>
+        {back}
       </Stack>
     );
   }
@@ -50,6 +57,7 @@ export function SetupPage({ onCreateFamily }: Props) {
         </Typography>
         <TextField
           label="家族の名前"
+          disabled={saving}
           value={name}
           onChange={(e) => setName(e.target.value)}
           error={errorMessage !== undefined}
@@ -73,12 +81,13 @@ export function SetupPage({ onCreateFamily }: Props) {
         >
           保存する
         </Button>
+        {back}
       </Stack>
     );
   }
 
   return (
-    <Stack spacing={2} sx={{ alignItems: 'flex-start' }} data-testid="setup-page">
+    <Stack spacing={2} data-testid="setup-page">
       <Typography component="h1" variant="h5">
         はじめに
       </Typography>

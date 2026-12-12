@@ -99,9 +99,23 @@ export function AdjustmentListPage({ authorized, month, onBack }: Props) {
     );
   return (
     <Stack spacing={2} data-testid="adjustment-list-page">
-      <Typography component="h1" variant="h5" tabIndex={-1} ref={heading}>
+      <Typography
+        component="h1"
+        variant="h6"
+        sx={{ fontWeight: 'bold', fontSize: '1.25rem' }}
+        tabIndex={-1}
+        ref={heading}
+      >
         {data?.month ?? month}の加算・減額一覧
       </Typography>
+      <Button
+        onClick={onBack}
+        disabled={busy}
+        data-testid="adjustment-list-back"
+        sx={{ minHeight: 44 }}
+      >
+        お小遣いへ戻る
+      </Button>
       {notice && <Typography role="status">{notice}</Typography>}
       {error && <Typography role="alert">{error}</Typography>}
       {!data && !error && <Typography role="status">読み込み中…</Typography>}
@@ -110,7 +124,16 @@ export function AdjustmentListPage({ authorized, month, onBack }: Props) {
           <Typography>{data.confirmed ? '確定済み' : '未確定'}</Typography>
           {data.adjustments.length === 0 && <Typography>加算・減額はありません</Typography>}
           {data.adjustments.map((row) => (
-            <Stack key={row.adjustmentId} sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
+            <Stack
+              key={row.adjustmentId}
+              sx={{
+                overflowWrap: 'anywhere',
+                whiteSpace: 'pre-wrap',
+                bgcolor: 'background.paper',
+                p: 1.5,
+                borderRadius: 2,
+              }}
+            >
               <Typography>
                 {row.displayName} {formatYen(row.kind === 'add' ? row.amount : -row.amount)}{' '}
                 {row.reason}
@@ -121,6 +144,7 @@ export function AdjustmentListPage({ authorized, month, onBack }: Props) {
                   setTarget(row);
                   setError('');
                 }}
+                color="error"
                 data-testid="adjustment-delete"
                 sx={{ minHeight: 44 }}
               >
@@ -131,6 +155,7 @@ export function AdjustmentListPage({ authorized, month, onBack }: Props) {
           {!locked && (
             <Button
               onClick={() => setForm(true)}
+              variant="contained"
               data-testid="adjustment-add"
               sx={{ minHeight: 44 }}
             >
@@ -146,14 +171,6 @@ export function AdjustmentListPage({ authorized, month, onBack }: Props) {
         sx={{ minHeight: 44 }}
       >
         一覧を読み込み直す
-      </Button>
-      <Button
-        onClick={onBack}
-        disabled={busy}
-        data-testid="adjustment-list-back"
-        sx={{ minHeight: 44 }}
-      >
-        お小遣いへ戻る
       </Button>
       <Dialog
         open={!!target}
