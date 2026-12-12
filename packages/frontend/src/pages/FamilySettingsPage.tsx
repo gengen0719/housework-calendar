@@ -80,18 +80,12 @@ export function FamilySettingsPage({
         <Button
           variant="contained"
           onClick={onOpenChoreTypes}
-          sx={{ alignSelf: 'flex-start' }}
           data-testid="open-chore-types-button"
         >
           お手伝いの種類
         </Button>
       )}
-      <Button
-        variant="outlined"
-        onClick={onBack}
-        sx={{ alignSelf: 'flex-start' }}
-        data-testid="back-button"
-      >
+      <Button variant="outlined" onClick={onBack} data-testid="back-button">
         カレンダーへ戻る
       </Button>
     </Stack>
@@ -378,6 +372,7 @@ function InvitationSection({
         !retry &&
         (invitation ? (
           <Button
+            fullWidth
             variant="outlined"
             onClick={() => setConfirming(true)}
             data-testid="regenerate-button"
@@ -386,6 +381,7 @@ function InvitationSection({
           </Button>
         ) : (
           <Button
+            fullWidth
             variant="contained"
             disabled={creating}
             onClick={() => void create()}
