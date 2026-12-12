@@ -299,8 +299,8 @@ GitHub の **Settings → Secrets and variables → Actions** に以下を登録
 | Repository secret   | `SONAR_TOKEN`        | 対象プロジェクトの解析実行権限を持つトークン |
 
 - `main` を対象とする同一リポジトリの PR を作成・再オープン・更新すると、SonarCloud が差分の指摘と Quality Gate を GitHub の PR に表示します。フォークと Dependabot の PR は SonarCloud の対象外で、通常の CI が実行されます。
-- `main` に push されるたびに、全テストを実行して生成した `coverage/lcov.info` を解析結果と一緒に送信します。初回は GitHub の **Actions → SonarCloud → Run workflow** で `main` を選ぶと、次のマージを待たずに基準となる解析を登録できます。
-- PR 解析では LCOV を送信しないため、PR の Quality Gate にカバレッジ条件がある場合は、その条件の判定に影響します。
+- SonarCloud のジョブは、PR では作業ブランチの最新コミット、`main` への push ではそのコミットを対象に全テストを実行します。通常の CI とは別の環境で実行するため、同じジョブで `coverage/lcov.info` を生成し、行ごとの実行回数（`DA:`）が記録されていることを確認してから解析に渡します。
+- PR の Quality Gate は変更したコードのカバレッジを判定します。通常の CI に表示される全体の行カバレッジとは集計範囲が異なります。初回は GitHub の **Actions → SonarCloud → Run workflow** で `main` を選ぶと、次のマージを待たずに基準となる解析を登録できます。
 
 ## 反映の流れ
 
@@ -333,7 +333,9 @@ GitHub の **Settings → Secrets and variables → Actions** に以下を登録
 
 有効でないときや使えない端末では、画面が LINE のシェアの URL を開く形に切り替わります。
 
-### 使えない招待の数を週に 1 回見る（U10 でアラームを足すまで）
+### 使えない招待の数を確認する
+
+ステージングでは通知有効時に、直近 1 時間で 20 回を超えると CloudWatch の NotifyHealth が異常になります。ほかの監視項目と調査方法は [ステージングの CloudWatch 監視](docs/notification-runbook.md#ステージングの-cloudwatch-監視) を参照してください。本番と通知停止中は週に 1 回、次の手順で確認します。
 
 使えない招待のリンクを開こうとした回数は、CloudWatch のメトリクス `InvitationInvalidCount`（名前空間 `Housework/staging`、`Housework/production`）に出ます。週に 1 回、AWS コンソールの CloudWatch の「メトリクス」で、期間を 1 週間にして合計を見ます。ふだんは 0 に近い数です。1 時間に 20 回を超える日があれば、リンクの当てずっぽうを疑って、次の手順で止めることを考えます。データのない時間は 0 として数えます。
 

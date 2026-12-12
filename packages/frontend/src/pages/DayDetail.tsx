@@ -1,5 +1,14 @@
 import { useId, useState } from 'react';
-import { Button, Chip, IconButton, Stack, TextField, Typography } from '@mui/material';
+import {
+  Button,
+  Chip,
+  Dialog,
+  DialogContent,
+  IconButton,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
 import {
   NO_DUTY_LABEL,
   getMessage,
@@ -57,61 +66,86 @@ export function DayDetail({
   const [adding, setAdding] = useState(false);
   const canAdd = isAdmin && !confirmed && isAdhocDutyMonth(date.slice(0, 7), today);
   return (
-    <Stack
-      component="section"
-      spacing={1.5}
+    <Dialog
+      open
+      onClose={onClose}
       aria-labelledby="day-detail-heading"
-      data-testid="day-detail"
-      sx={{ p: 2, border: '1px solid', borderColor: 'text.secondary', bgcolor: 'background.paper' }}
+      slotProps={{
+        container: { sx: { alignItems: { xs: 'flex-end', sm: 'center' } } },
+        paper: {
+          sx: {
+            m: { xs: 0, sm: 3 },
+            width: { xs: '100%', sm: 'calc(100% - 48px)' },
+            borderRadius: { xs: '16px 16px 0 0', sm: 2 },
+            pb: 'env(safe-area-inset-bottom)',
+          },
+        },
+      }}
     >
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-        <Typography component="h3" variant="h6" id="day-detail-heading">
-          {longDayLabel(date)}
-        </Typography>
-        <IconButton
-          aria-label="日の詳細を閉じる"
-          onClick={onClose}
-          data-testid="day-detail-close"
-          sx={{ flexShrink: 0, width: 32, height: 32 }}
-        >
-          ×
-        </IconButton>
-      </Stack>
-      {duties.length === 0 && <Typography>{NO_DUTY_LABEL}</Typography>}
-      {duties.map((duty, index) => (
-        <DutyDetail
-          key={duty.dutyId}
-          duty={duty}
-          separated={isAdmin && index > 0}
-          kids={kids}
-          isAdmin={isAdmin}
-          authorized={authorized}
-          currentUserId={currentUserId}
-          confirmed={confirmed}
-          today={today}
-          onChanged={onChanged}
-          onRefresh={onRefresh}
-        />
-      ))}
-      {canAdd && !adding && (
-        <Button data-testid="add-adhoc-duty-button" onClick={() => setAdding(true)}>
-          <span aria-hidden="true">＋</span> 臨時のお手伝いを依頼
-        </Button>
-      )}
-      {canAdd && adding && (
-        <AdhocDutyForm
-          key={date}
-          date={date}
-          children={kids}
-          authorized={authorized}
-          onSaved={() => {
-            setAdding(false);
-            onRefresh();
+      <Stack data-testid="day-detail" sx={{ minHeight: 0 }}>
+        <Stack
+          direction="row"
+          sx={{
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            pl: 2,
+            pr: 1,
+            py: 1,
           }}
-          onCancel={() => setAdding(false)}
-        />
-      )}
-    </Stack>
+        >
+          <Typography component="h3" variant="h6" id="day-detail-heading">
+            {longDayLabel(date)}
+          </Typography>
+          <IconButton
+            aria-label="日の詳細を閉じる"
+            onClick={onClose}
+            data-testid="day-detail-close"
+            sx={{ flexShrink: 0 }}
+          >
+            ×
+          </IconButton>
+        </Stack>
+        <DialogContent dividers sx={{ p: 2 }}>
+          <Stack spacing={1.5}>
+            {duties.length === 0 && <Typography>{NO_DUTY_LABEL}</Typography>}
+            {duties.map((duty, index) => (
+              <DutyDetail
+                key={duty.dutyId}
+                duty={duty}
+                separated={index > 0}
+                kids={kids}
+                isAdmin={isAdmin}
+                authorized={authorized}
+                currentUserId={currentUserId}
+                confirmed={confirmed}
+                today={today}
+                onChanged={onChanged}
+                onRefresh={onRefresh}
+              />
+            ))}
+            {canAdd && !adding && (
+              <Button data-testid="add-adhoc-duty-button" onClick={() => setAdding(true)}>
+                <span aria-hidden="true">＋</span> 臨時のお手伝いを依頼
+              </Button>
+            )}
+            {canAdd && adding && (
+              <AdhocDutyForm
+                key={date}
+                date={date}
+                children={kids}
+                authorized={authorized}
+                onSaved={() => {
+                  setAdding(false);
+                  onRefresh();
+                }}
+                onCancel={() => setAdding(false)}
+              />
+            )}
+          </Stack>
+        </DialogContent>
+      </Stack>
+    </Dialog>
   );
 }
 
@@ -264,6 +298,7 @@ function DutyDetail({
           <TextField
             select
             label="担当の子供"
+            disabled={busy}
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
             slotProps={{
@@ -288,6 +323,7 @@ function DutyDetail({
             </Button>
             <Button
               variant="outlined"
+              disabled={busy}
               onClick={() => setChanging(false)}
               data-testid="change-child-cancel-button"
             >

@@ -41,6 +41,11 @@ beforeEach(() => {
   doc.reset();
   doc.on(QueryCommand).resolves({ Items: [] });
   process.env.ENV = 'staging';
+  vi.stubEnv('MONITOR_API_FUNCTION', 'api-fn');
+  vi.stubEnv('MONITOR_LINE_FUNCTION', 'line-fn');
+  vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', 'notify-fn');
+  vi.stubEnv('MONITOR_ALERT_TOPIC', 'alerts');
+  vi.stubEnv('CALENDAR_TABLE', 'calendar');
   process.env.NOTIFICATION_QUEUE_NAME = 'work';
   process.env.NOTIFICATION_DISPATCHES_TABLE = 'dispatches';
   process.env.NOTIFICATION_DISPATCHES_ARN = tableArn;
@@ -66,6 +71,63 @@ describe('起動と滞留の見守り', () => {
     cw.on(PutMetricDataCommand).resolves({});
     expect(await watchdog(Date.parse('2027-01-31T06:00:00Z'))).toBe(true);
     expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input.MetricData?.[0]?.Value).toBe(1);
+  });
+  describe('ステージングの追加監視', () => {
+    const now = Date.parse('2027-01-31T06:00:42Z');
+    beforeEach(() => {
+      cw.on(GetMetricStatisticsCommand).resolves({});
+      cw.on(PutMetricDataCommand).resolves({});
+    });
+    it('本番はキューだけを読む', async () => {
+      vi.stubEnv('ENV', 'production');
+      expect(await watchdog(now)).toBe(true);
+      expect(cw.commandCalls(GetMetricStatisticsCommand)).toHaveLength(1);
+    });
+    it.each([
+      ['AWS/Lambda', 'Throttles', 'FunctionName', 'notify-fn'],
+      ['AWS/Lambda', 'Url5xxCount', 'FunctionName', 'api-fn'],
+      ['AWS/Lambda', 'Url5xxCount', 'FunctionName', 'line-fn'],
+      ['AWS/DynamoDB', 'ReadThrottleEvents', 'TableName', 'calendar'],
+      ['AWS/DynamoDB', 'WriteThrottleEvents', 'TableName', 'calendar'],
+      ['AWS/SNS', 'NumberOfNotificationsFailed', 'TopicName', 'alerts'],
+    ])('%s %s %s=%s は1件で異常', async (Namespace, MetricName, Name, Value) => {
+      cw.on(GetMetricStatisticsCommand, {
+        Namespace,
+        MetricName,
+        Dimensions: [{ Name, Value }],
+        Statistics: ['Sum'],
+        StartTime: new Date('2027-01-31T05:55:00Z'),
+        EndTime: new Date('2027-01-31T06:00:00Z'),
+      }).resolves({ Datapoints: [{ Sum: 1 }] });
+      expect(await watchdog(now)).toBe(false);
+      expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input).toMatchObject({
+        Namespace: 'Housework/staging',
+        MetricData: [{ MetricName: 'NotifyHealth', Value: 0 }],
+      });
+    });
+    it.each([20, 21])('直近1時間の無効な招待が%d回', async (count) => {
+      cw.on(GetMetricStatisticsCommand, {
+        Namespace: 'Housework/staging',
+        MetricName: 'InvitationInvalidCount',
+        StartTime: new Date('2027-01-31T05:00:00Z'),
+        EndTime: new Date('2027-01-31T06:00:00Z'),
+      }).resolves({ Datapoints: [{ Sum: 10 }, { Sum: count - 10 }] });
+      expect(await watchdog(now)).toBe(count === 20);
+    });
+    it.each([24999, 25000])('Durationの最大値が%dms', async (Maximum) => {
+      cw.on(GetMetricStatisticsCommand, {
+        MetricName: 'Duration',
+        Statistics: ['Maximum'],
+      }).resolves({ Datapoints: [{ Maximum: 21000 }, { Maximum }] });
+      expect(await watchdog(now)).toBe(Maximum < 25000);
+    });
+    it('指標の取得失敗を欠測と区別して0を出す', async () => {
+      cw.on(GetMetricStatisticsCommand, { MetricName: 'Throttles' }).rejects(new Error('offline'));
+      expect(await watchdog(now)).toBe(false);
+      expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input.MetricData?.[0]?.Value).toBe(
+        0,
+      );
+    });
   });
   describe('runMissing の送信記録', () => {
     const now = Date.parse('2027-01-31T07:05:00Z');
@@ -120,7 +182,7 @@ describe('起動と滞留の見守り', () => {
       expect(await watchdog(now + 60_000)).toBe(false);
       expect(missingAlerts()).toEqual([['notify', 'runMissing', daily]]);
       expect(repo.getRun).toHaveBeenCalledTimes(2);
-      expect(cw.commandCalls(GetMetricStatisticsCommand)).toHaveLength(2);
+      expect(cw.commandCalls(GetMetricStatisticsCommand, { Namespace: 'AWS/SQS' })).toHaveLength(2);
       expect(
         cw.commandCalls(PutMetricDataCommand).map(({ args }) => args[0].input.MetricData?.[0]),
       ).toEqual(

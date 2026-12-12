@@ -24,6 +24,7 @@ import {
   conditionalFailure,
 } from '../repositories/notificationRepository';
 import { listPayloads, deletePayload } from '../repositories/notificationPayloadRepository';
+import { stagingHealthy } from './stagingHealth';
 import { operationalAlert } from './operationalAlertService';
 import { configuredScheduledTime, fromScheduledTime } from './notificationTime';
 const cw = new CloudWatchClient({ maxAttempts: 1 });
@@ -143,6 +144,7 @@ export async function watchdog(now: number): Promise<boolean> {
         alertFailed = true;
       }
     }
+    if (!(await stagingHealthy(cw, now))) healthy = false;
     await cw.send(
       new PutMetricDataCommand({
         Namespace: `Housework/${requireEnv('ENV')}`,
