@@ -46,7 +46,7 @@ import { setCalendarPort } from '../services/calendarPort';
 import * as calendarService from '../services/calendarService';
 import { registerSwapHooks } from '../services/swapService';
 
-/** 成功（200）のお小遣いの応答に付けるキャッシュなしのヘッダー（NFR4.92、ADR-U9-05） */
+/** セッショントークンやお小遣いの額を返す応答をキャッシュに保存させない。 */
 const NO_STORE_HEADERS: Record<string, string> = { 'cache-control': 'no-store' };
 
 /**
@@ -138,6 +138,7 @@ export const routes: Record<string, Route> = {
   'POST /v1/sessions': async ({ event, config, now }) => ({
     status: 200,
     body: await createSession(parseJsonBody(event), config, now),
+    headers: NO_STORE_HEADERS,
   }),
   'GET /v1/me': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);

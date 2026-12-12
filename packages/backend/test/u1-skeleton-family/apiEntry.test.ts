@@ -163,6 +163,12 @@ describe('画面用 API の受け口（振り分けと共通のエラー）', ()
     expect(me.statusCode).toBe(500);
   });
 
+  it('セッショントークンを返す応答はキャッシュに保存させない', async () => {
+    const result = asResult(await handler(session({ idToken: VALID_ID_TOKEN })));
+    expect(result.statusCode).toBe(200);
+    expect(result.headers?.['cache-control']).toBe('no-store');
+  });
+
   it('記録が消えた利用者のセッションの GET /v1/me は 401', async () => {
     const created = asResult(await handler(session({ idToken: VALID_ID_TOKEN })));
     const { sessionToken } = JSON.parse(String(created.body)) as { sessionToken: string };
