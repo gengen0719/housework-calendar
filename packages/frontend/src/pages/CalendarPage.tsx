@@ -27,6 +27,7 @@ import {
 import { ApiFailure, confirmMonth, unconfirmMonth } from '../api/client';
 import { STATUS_LABEL, childName, dayLabel, monthHeading } from '../calendar/format';
 import { DutyRecordAction } from '../components/DutyRecordAction';
+import { MonthNavigation } from '../components/MonthNavigation';
 import { MonthConfirmDialog } from '../components/MonthConfirmDialog';
 import { useMonthCalendar } from '../hooks/useMonthCalendar';
 import type { NotificationGroupState } from '../hooks/useNotificationGroup';
@@ -52,7 +53,8 @@ interface Props {
   /** いまログインしている利用者の ID（子供は自分の担当だけ記録できる。U6） */
   currentUserId?: string;
   /** 「家族の設定」へ進む（U2）。渡さなければボタンは出さない */
-  onOpenSettings?: () => void;
+  onOpenSettings?: (month: string) => void;
+  initialMonth?: string;
   onOpenAllowance?: (month: string) => void;
   /** 自分の役割とお知らせ先の読み込み結果（U3）。管理者で、お知らせ先がないと分かったときだけ登録の案内を出す */
   role?: Role;
@@ -64,12 +66,16 @@ export function CalendarPage({
   familyName,
   authorized,
   currentUserId,
+  initialMonth,
   onOpenSettings,
   onOpenAllowance,
   role,
   notificationGroup,
 }: Props) {
-  const { month, state, previous, next, reload, refresh, replace } = useMonthCalendar(authorized);
+  const { month, state, previous, next, reload, refresh, replace } = useMonthCalendar(
+    authorized,
+    initialMonth,
+  );
   const [selectedDate, setSelectedDate] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
@@ -79,8 +85,7 @@ export function CalendarPage({
     state.value.hasAssignment &&
     isAdmin &&
     !state.value.confirmed &&
-    isEditableMonth(month, state.value.today) &&
-    !editing;
+    isEditableMonth(month, state.value.today);
   const [confirming, setConfirming] = useState<'confirm' | 'unconfirm' | undefined>(undefined);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState<string | undefined>(undefined);
@@ -128,22 +133,6 @@ export function CalendarPage({
     if (state.kind === 'error') return <ErrorRetry onRetry={reload} />;
     const calendar = state.value;
     const canEdit = isAdmin && !calendar.confirmed && isEditableMonth(month, calendar.today);
-    if (editing) {
-      return (
-        <Suspense fallback={<CircularProgress aria-label="読み込み中" />}>
-          <AssignmentPage
-            month={month}
-            calendar={calendar}
-            authorized={authorized}
-            onSaved={(saved) => {
-              replace(saved);
-              setEditing(false);
-            }}
-            onCancel={() => setEditing(false)}
-          />
-        </Suspense>
-      );
-    }
     return (
       <>
         {canEdit && !calendar.hasAssignment && (
@@ -178,6 +167,24 @@ export function CalendarPage({
           />
         }
       </>
+    );
+  }
+
+  // 入力中は月の移動や確定で未保存の割り当てを失わないようにする。
+  if (editing && state.kind === 'ready') {
+    return (
+      <Suspense fallback={<CircularProgress aria-label="読み込み中" />}>
+        <AssignmentPage
+          month={month}
+          calendar={state.value}
+          authorized={authorized}
+          onSaved={(saved) => {
+            replace(saved);
+            setEditing(false);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      </Suspense>
     );
   }
 
@@ -227,7 +234,7 @@ export function CalendarPage({
             data-testid="open-settings-button"
             onClick={() => {
               setMenuAnchor(null);
-              onOpenSettings();
+              onOpenSettings(month);
             }}
           >
             家族の設定
@@ -250,27 +257,23 @@ export function CalendarPage({
         notificationGroup?.kind === 'ready' &&
         notificationGroup.value === null && (
           <Alert severity="info" role="status" data-testid="notification-group-hint">
-            <Typography component="p" sx={{ fontWeight: 'bold' }}>
-              {MESSAGES.NOTIFICATION_GROUP_NOT_REGISTERED}
-            </Typography>
-            <Typography component="p">{NOTIFICATION_GROUP_HOWTO}</Typography>
+            <Box component="details">
+              <Box
+                component="summary"
+                sx={{ minHeight: 44, cursor: 'pointer', fontWeight: 'bold' }}
+              >
+                {MESSAGES.NOTIFICATION_GROUP_NOT_REGISTERED}（登録方法）
+              </Box>
+              <Typography sx={{ mt: 1 }}>{NOTIFICATION_GROUP_HOWTO}</Typography>
+            </Box>
           </Alert>
         )}
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{ alignItems: 'center', justifyContent: 'space-between' }}
-      >
-        <Button variant="outlined" onClick={() => move(previous)} data-testid="prev-month-button">
-          前の月
-        </Button>
-        <Typography component="h2" variant="h6" data-testid="calendar-month">
-          {monthHeading(month)}
-        </Typography>
-        <Button variant="outlined" onClick={() => move(next)} data-testid="next-month-button">
-          次の月
-        </Button>
-      </Stack>
+      <MonthNavigation
+        page="calendar"
+        month={month}
+        previous={() => move(previous)}
+        next={() => move(next)}
+      />
       {state.kind === 'ready' && state.value.confirmed && (
         <Typography
           sx={{ color: colors.confirmedText, fontWeight: 'bold' }}
@@ -383,7 +386,7 @@ function DayList({
   useEffect(() => {
     if (scrolled.current || !todayRef.current) return;
     scrolled.current = true;
-    todayRef.current.scrollIntoView?.({ block: 'center' });
+    todayRef.current.scrollIntoView?.({ block: 'nearest' });
   });
 
   return (
@@ -438,9 +441,10 @@ function DayList({
               sx={{ borderBottom: '1px solid', borderColor: 'text.secondary' }}
             >
               <ListItemButton
+                aria-haspopup="dialog"
                 onClick={() => onSelect(date)}
                 selected={date === selectedDate}
-                sx={{ alignItems: 'flex-start', gap: 2, bgcolor: 'background.paper' }}
+                sx={{ alignItems: 'flex-start', gap: 1, px: 1.5, bgcolor: 'background.paper' }}
               >
                 <Box sx={{ minWidth: 72, flexShrink: 0, whiteSpace: 'nowrap', fontWeight: 'bold' }}>
                   <span data-testid="day-label">{dayLabel(date)}</span>
@@ -471,7 +475,19 @@ function DayList({
                         component="span"
                         sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}
                       >
-                        {`${duty.choreName}${duty.adhoc ? '（臨時）' : ''}=${childName(calendar.children, duty.childUserId)}`}
+                        {duty.choreName}
+                        {duty.adhoc ? '（臨時）' : ''}
+                      </Box>
+                      <Box
+                        component="span"
+                        sx={{
+                          maxWidth: '45%',
+                          flexShrink: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        ={childName(calendar.children, duty.childUserId)}
                       </Box>
                       <Box component="span" sx={{ flexShrink: 0 }}>
                         {`(${STATUS_LABEL[duty.status]})`}

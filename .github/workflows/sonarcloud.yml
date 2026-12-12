@@ -34,10 +34,9 @@ jobs:
       - run: npm ci
 
       - name: カバレッジの生成
-        if: github.event_name != 'pull_request'
         run: |
           npm test
-          test -s coverage/lcov.info
+          grep -q '^DA:' coverage/lcov.info
 
       - name: SonarCloud 解析
         uses: SonarSource/sonarqube-scan-action@c7ee0f9df90b7aa20e8dcf9695dcfe2e7da5b4f2 # v7
@@ -47,4 +46,4 @@ jobs:
           args: >-
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
-            ${{ github.event_name != 'pull_request' && '-Dsonar.javascript.lcov.reportPaths=coverage/lcov.info' || '' }}
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info

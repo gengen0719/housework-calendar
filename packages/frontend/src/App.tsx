@@ -19,6 +19,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showChoreTypes, setShowChoreTypes] = useState(false);
   const [chorePurpose, setChorePurpose] = useState<'regular' | 'adhoc'>('regular');
+  const [calendarMonth, setCalendarMonth] = useState<string>();
   const [allowanceMonth, setAllowanceMonth] = useState<string>();
   // お知らせ先は、管理者のカレンダーの枠と、家族の設定（管理者も子供も）のためだけに読む。子供のカレンダーの枠では呼ばない（BR4.11）
   const role = state.kind === 'ready' && !invitation ? state.me.family?.role : undefined;
@@ -27,7 +28,10 @@ export function App() {
     role === 'admin' || (role !== undefined && showSettings),
   );
   return (
-    <Container maxWidth="sm" sx={{ py: 3 }}>
+    <Container
+      maxWidth="sm"
+      sx={{ pt: 2, pb: 'calc(24px + env(safe-area-inset-bottom))', overflowWrap: 'anywhere' }}
+    >
       {renderScreen()}
     </Container>
   );
@@ -115,8 +119,15 @@ export function App() {
             currentUserId={state.me.userId}
             role={family.role}
             notificationGroup={notificationGroup}
-            onOpenSettings={() => setShowSettings(true)}
-            onOpenAllowance={setAllowanceMonth}
+            initialMonth={calendarMonth}
+            onOpenSettings={(month) => {
+              setCalendarMonth(month);
+              setShowSettings(true);
+            }}
+            onOpenAllowance={(month) => {
+              setCalendarMonth(month);
+              setAllowanceMonth(month);
+            }}
           />
         );
       }

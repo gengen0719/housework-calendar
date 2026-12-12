@@ -129,6 +129,9 @@ export function InvitationPage({
               参加する
             </Button>
           )}
+          <Button disabled={joining} onClick={onGoToCalendar}>
+            {inFamily ? 'カレンダーへ' : 'はじめの画面へ'}
+          </Button>
         </Stack>
       );
     }

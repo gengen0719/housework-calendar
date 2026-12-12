@@ -299,8 +299,8 @@ GitHub の **Settings → Secrets and variables → Actions** に以下を登録
 | Repository secret   | `SONAR_TOKEN`        | 対象プロジェクトの解析実行権限を持つトークン |
 
 - `main` を対象とする同一リポジトリの PR を作成・再オープン・更新すると、SonarCloud が差分の指摘と Quality Gate を GitHub の PR に表示します。フォークと Dependabot の PR は SonarCloud の対象外で、通常の CI が実行されます。
-- `main` に push されるたびに、全テストを実行して生成した `coverage/lcov.info` を解析結果と一緒に送信します。初回は GitHub の **Actions → SonarCloud → Run workflow** で `main` を選ぶと、次のマージを待たずに基準となる解析を登録できます。
-- PR 解析では LCOV を送信しないため、PR の Quality Gate にカバレッジ条件がある場合は、その条件の判定に影響します。
+- SonarCloud のジョブは、PR では作業ブランチの最新コミット、`main` への push ではそのコミットを対象に全テストを実行します。通常の CI とは別の環境で実行するため、同じジョブで `coverage/lcov.info` を生成し、行ごとの実行回数（`DA:`）が記録されていることを確認してから解析に渡します。
+- PR の Quality Gate は変更したコードのカバレッジを判定します。通常の CI に表示される全体の行カバレッジとは集計範囲が異なります。初回は GitHub の **Actions → SonarCloud → Run workflow** で `main` を選ぶと、次のマージを待たずに基準となる解析を登録できます。
 
 ## 反映の流れ
 
