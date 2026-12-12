@@ -58,6 +58,36 @@ describe('通知の配備構成', () => {
   it('予定は5つ', () => app().resourceCountIs('AWS::Scheduler::Schedule', 5));
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
   it('アラームは環境に5つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 5));
+  it('追加監視はstagingのnotifyから同じスタックの関数とSNSだけを参照する', () => {
+    const ref = (type: string, prefix: string) =>
+      Object.keys(app().findResources(type)).find((id) => id.startsWith(prefix));
+    app().hasResourceProperties('AWS::Lambda::Function', {
+      Environment: {
+        Variables: {
+          ENTRY: 'notify',
+          MONITOR_API_FUNCTION: { Ref: ref('AWS::Lambda::Function', 'ApiFunction') },
+          MONITOR_LINE_FUNCTION: { Ref: ref('AWS::Lambda::Function', 'LineFunction') },
+          MONITOR_ALERT_TOPIC: {
+            'Fn::GetAtt': [ref('AWS::SNS::Topic', 'NotificationsAlertTopic'), 'TopicName'],
+          },
+        },
+      },
+    });
+    app().hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmDescription: Match.stringLikeRegexp('STAGING_HEALTH_BREACH'),
+      Namespace: 'Housework/staging',
+      MetricName: 'NotifyHealth',
+      Statistic: 'Minimum',
+      Period: 300,
+      TreatMissingData: 'breaching',
+      Threshold: 1,
+      ComparisonOperator: 'LessThanThreshold',
+      AlarmActions: [{ Ref: ref('AWS::SNS::Topic', 'NotificationsAlertTopic') }],
+    });
+    expect(JSON.stringify(templates['Housework-production-App']!.toJSON())).not.toMatch(
+      /MONITOR_|STAGING_HEALTH/,
+    );
+  });
   it('ログは運用鍵作成を含めて4グループで30日', () => {
     app().resourceCountIs('AWS::Logs::LogGroup', 4);
     for (const row of resources('AWS::Logs::LogGroup'))
