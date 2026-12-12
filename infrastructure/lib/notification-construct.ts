@@ -117,6 +117,11 @@ export class NotificationConstruct extends Construct {
         bundleAwsSDK: true,
       },
     });
+    if (env === 'staging') {
+      this.notify.addEnvironment('MONITOR_API_FUNCTION', props.api.functionName);
+      this.notify.addEnvironment('MONITOR_LINE_FUNCTION', props.line.functionName);
+      this.notify.addEnvironment('MONITOR_ALERT_TOPIC', topic.topicName);
+    }
     this.notify.addEventSource(
       new sources.SqsEventSource(queue, {
         batchSize: 1,
@@ -294,6 +299,10 @@ export class NotificationConstruct extends Construct {
       const a = new cw.Alarm(this, name, {
         metric,
         threshold,
+        alarmDescription:
+          env === 'staging' && name === 'NotifyHealth'
+            ? 'Check notify logs for STAGING_HEALTH_BREACH, STAGING_HEALTH_READ_FAILED, queue backlog or incomplete runs. See docs/notification-runbook.md'
+            : undefined,
         evaluationPeriods: 1,
         datapointsToAlarm: 1,
         treatMissingData: missing,
