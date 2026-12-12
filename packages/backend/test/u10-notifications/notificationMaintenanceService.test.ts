@@ -23,6 +23,8 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import {
   watchdog,
+  auditCompletionChecks,
+  checkCompletion,
   queueAge,
   cleanup,
   backup,
@@ -49,6 +51,72 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+});
+describe('予定時刻後の完了確認と欠測', () => {
+  const trigger = { kind: 'dailyReminder', targetDate: '2027-01-31' } as const;
+  const checkAt = Date.parse('2027-01-31T07:05:00Z');
+  const cleanupAt = Date.parse('2027-01-31T08:00:00Z');
+  const key = { pk: `OPS#completionCheck#dailyReminder#${checkAt}`, sk: 'META' };
+  it('0件で完了した実行を正常として記録する', async () => {
+    vi.spyOn(repo, 'getRun').mockResolvedValue({
+      enumerationDone: true,
+      expected: 0,
+      completed: 0,
+    } as never);
+    doc.on(PutCommand).resolves({});
+    await checkCompletion(trigger, checkAt);
+    expect(alert.operationalAlert).not.toHaveBeenCalled();
+    expect(doc.commandCalls(PutCommand)[0]!.args[0].input.Item).toMatchObject(key);
+  });
+  it('未完了なら通知して完了確認の実行を記録する', async () => {
+    vi.spyOn(repo, 'getRun').mockResolvedValue({
+      enumerationDone: true,
+      expected: 2,
+      completed: 1,
+    } as never);
+    doc.on(PutCommand).resolves({});
+    doc.on(UpdateCommand).resolves({});
+    await checkCompletion(trigger, checkAt);
+    expect(alert.operationalAlert).toHaveBeenCalledWith('notify', 'runMissing', trigger);
+    expect(doc.commandCalls(PutCommand)[1]!.args[0].input.Item).toMatchObject(key);
+  });
+  it('直近の対象時間帯だけ検査し、欠測なら警報する', async () => {
+    doc.on(GetCommand).resolves({});
+    doc.on(PutCommand).resolves({});
+    doc.on(UpdateCommand).resolves({});
+    await auditCompletionChecks(cleanupAt - 3_600_000);
+    expect(doc.commandCalls(GetCommand)).toHaveLength(0);
+    await auditCompletionChecks(cleanupAt);
+    expect(doc.commandCalls(GetCommand)[0]!.args[0].input).toMatchObject({
+      Key: key,
+      ConsistentRead: true,
+    });
+    expect(alert.operationalAlert).toHaveBeenCalledWith(
+      'notify',
+      'completionCheckMissing',
+      expect.objectContaining(trigger),
+    );
+  });
+  it('確認の記録が存在すれば欠測警報を送らない', async () => {
+    doc.on(GetCommand).resolves({ Item: key });
+    await auditCompletionChecks(cleanupAt);
+    expect(alert.operationalAlert).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['09:00', '2027-02-01T10:00:00+09:00'],
+    ['23:58', '2027-02-02T01:00:00+09:00'],
+  ])('月次通知が%s配信の場合も前月末の確認を検査する', async (time, cleanupTime) => {
+    vi.stubEnv('NOTIFICATION_MONTHLY_TIME', time);
+    doc.on(GetCommand).resolves({});
+    doc.on(PutCommand).resolves({});
+    doc.on(UpdateCommand).resolves({});
+    await auditCompletionChecks(Date.parse(cleanupTime));
+    expect(alert.operationalAlert).toHaveBeenCalledWith(
+      'notify',
+      'completionCheckMissing',
+      expect.objectContaining({ kind: 'monthlySummary', targetDate: '2027-01-31' }),
+    );
+  });
 });
 describe('起動と滞留の見守り', () => {
   it('固定したキューの直近5分を読む', async () => {

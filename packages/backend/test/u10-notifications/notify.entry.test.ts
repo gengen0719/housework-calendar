@@ -85,6 +85,26 @@ describe('通知の入口とキュー応答', () => {
     await handler({ operation });
     expect(spy).toHaveBeenCalled();
   });
+  it('月次の完了確認が2日にずれても対象は前月末', async () => {
+    const check = vi.spyOn(ops, 'checkCompletion').mockResolvedValue();
+    const scheduledTime = '2027-02-01T15:03:00Z';
+    await handler({ operation: 'checkCompletion', kind: 'monthlySummary', scheduledTime });
+    expect(check).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: 'monthlySummary',
+        targetDate: '2027-01-31',
+        scheduledAt: Date.parse(scheduledTime) - 300_000,
+      },
+      Date.parse(scheduledTime),
+    );
+  });
+  it('清掃起動の予定時刻で完了確認記録の欠測を検査する', async () => {
+    const audit = vi.spyOn(ops, 'auditCompletionChecks').mockResolvedValue();
+    vi.spyOn(ops, 'cleanup').mockResolvedValue();
+    const scheduledTime = '2027-01-31T16:00:00Z';
+    await handler({ operation: 'cleanup', scheduledTime });
+    expect(audit).toHaveBeenCalledExactlyOnceWith(Date.parse(scheduledTime));
+  });
   it('日次通知の予定時刻が不正な場合は入力の検証段階を記録する', async () => {
     const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
     await expect(

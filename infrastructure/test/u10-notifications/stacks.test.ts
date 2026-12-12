@@ -55,7 +55,42 @@ describe('通知の配備構成', () => {
   });
   it('公開URLは元の2つだけ', () => app().resourceCountIs('AWS::Lambda::Url', 2));
   it('キューはWorkとDLQの2つ', () => app().resourceCountIs('AWS::SQS::Queue', 2));
-  it('予定は5つ', () => app().resourceCountIs('AWS::Scheduler::Schedule', 5));
+  it('ステージングでは毎分の監視を予定時刻5分後の完了確認に切り替える', () => {
+    app().resourceCountIs('AWS::Scheduler::Schedule', 6);
+    const schedules = resources('AWS::Scheduler::Schedule').map((row) => row.Properties);
+    expect(schedules.map((row) => row.ScheduleExpression)).not.toContain('rate(1 minute)');
+    for (const [expression, kind] of [
+      ['cron(5 16 * * ? *)', 'dailyReminder'],
+      ['cron(5 9 1 * ? *)', 'monthlySummary'],
+    ]) {
+      expect(schedules).toContainEqual(
+        expect.objectContaining({
+          ScheduleExpression: expression,
+          Target: expect.objectContaining({
+            Input: JSON.stringify({
+              operation: 'checkCompletion',
+              kind,
+              scheduledTime: '<aws.scheduler.scheduled-time>',
+            }),
+            DeadLetterConfig: expect.any(Object),
+          }),
+        }),
+      );
+    }
+    templates['Housework-production-App']!.hasResourceProperties('AWS::Scheduler::Schedule', {
+      ScheduleExpression: 'rate(1 minute)',
+    });
+  });
+  it('ステージングではSQS滞留を1分周期で直接監視する', () => {
+    app().hasResourceProperties('AWS::CloudWatch::Alarm', {
+      Namespace: 'AWS/SQS',
+      MetricName: 'ApproximateAgeOfOldestMessage',
+      Period: 60,
+      Statistic: 'Maximum',
+      Threshold: 120,
+      TreatMissingData: 'notBreaching',
+    });
+  });
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
   it('アラームは環境に5つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 5));
   it('ログは運用鍵作成を含めて4グループで30日', () => {
@@ -143,7 +178,10 @@ describe('通知の配備構成', () => {
   });
   it('GetMetricStatistics例外はリージョン条件付き', () => {
     const policies = JSON.stringify(app().findResources('AWS::IAM::Policy'));
-    expect(policies).toContain('cloudwatch:GetMetricStatistics');
+    expect(policies).not.toContain('cloudwatch:GetMetricStatistics');
+    expect(
+      JSON.stringify(templates['Housework-production-App']!.findResources('AWS::IAM::Policy')),
+    ).toContain('cloudwatch:GetMetricStatistics');
     expect(policies).toContain('aws:RequestedRegion');
   });
   it('GetMetricDataは許可しない', () =>
