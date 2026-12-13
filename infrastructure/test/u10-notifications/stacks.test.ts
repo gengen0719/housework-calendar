@@ -53,8 +53,23 @@ describe('通知の配備構成', () => {
     });
   });
   it('公開URLは元の2つだけ', () => app().resourceCountIs('AWS::Lambda::Url', 2));
-  it('通知と家庭廃止でそれぞれ専用のキューとDLQを持つ', () =>
-    app().resourceCountIs('AWS::SQS::Queue', 4));
+  it('通知と家庭廃止でそれぞれ専用のキューとDLQを持つ', () => {
+    const queues = app().findResources('AWS::SQS::Queue');
+    const ids = Object.keys(queues);
+    expect(ids).toHaveLength(4);
+    for (const [source, deadLetter] of [
+      ['NotificationsWorkQueue', 'NotificationsDeadLetterQueue'],
+      ['FamilyDeletionQueue', 'FamilyDeletionDLQ'],
+    ] as const) {
+      const queueId = ids.find((id) => id.startsWith(source));
+      const dlqId = ids.find((id) => id.startsWith(deadLetter));
+      expect(queueId).toBeDefined();
+      expect(dlqId).toBeDefined();
+      expect(queues[queueId!]!.Properties.RedrivePolicy.deadLetterTargetArn).toEqual({
+        'Fn::GetAtt': [dlqId, 'Arn'],
+      });
+    }
+  });
   it('予定は5つ', () => app().resourceCountIs('AWS::Scheduler::Schedule', 5));
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
   it('アラームは環境に5つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 5));
