@@ -88,7 +88,7 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(variables('notify')).toHaveProperty('ADJUSTMENTS_ARN');
     expect(variables('line')).not.toHaveProperty('ADJUSTMENTS_TABLE');
   });
-  it('購読時は家庭廃止のDLQも監視する', () => {
+  it('購読時は家族廃止のDLQも監視する', () => {
     app().resourceCountIs('AWS::Lambda::Function', 7);
     app().resourceCountIs('AWS::Scheduler::Schedule', 5);
     app().resourceCountIs('AWS::CloudWatch::Alarm', 6);
@@ -132,7 +132,7 @@ describe('調整表と通知に依存しないバックアップ', () => {
     ).toThrow());
 });
 
-describe('家庭の廃止', () => {
+describe('家族の廃止', () => {
   it.each(['staging', 'production'])('%s では定期実行せず専用SQSから1件ずつ処理する', (env) => {
     const data = templates[`Housework-${env}-Data`]!;
     const appStack = templates[`Housework-${env}-App`]!;

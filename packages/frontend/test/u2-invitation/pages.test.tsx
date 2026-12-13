@@ -108,7 +108,7 @@ describe('FamilySettingsPage', () => {
     );
     fireEvent.click(await screen.findByTestId('retry-button'));
     expect(await screen.findAllByTestId('member-row')).toHaveLength(1);
-    expect(screen.queryByText('家庭の廃止')).not.toBeInTheDocument();
+    expect(screen.queryByText('家族の廃止')).not.toBeInTheDocument();
   });
   it('招待を作る要求が 403 で断られたら理由の文言を出す', async () => {
     const authorized = scripted([MEMBERS, null, new ApiFailure(403, 'ADMIN_ONLY')]);

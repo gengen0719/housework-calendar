@@ -44,7 +44,7 @@ beforeEach(() => {
     vi.stubEnv(name + '_TABLE', name);
 });
 afterEach(() => vi.unstubAllEnvs());
-describe('家庭の廃止', () => {
+describe('家族の廃止', () => {
   it('管理者以外、確認文の不一致、画面と所属の不一致を拒否する', async () => {
     await expect(deleteFamily({ ...admin, role: 'child' }, () => body)).rejects.toMatchObject({
       status: 403,
@@ -62,7 +62,7 @@ describe('家庭の廃止', () => {
     expect(db.calls()).toHaveLength(0);
     expect(queue.calls()).toHaveLength(0);
   });
-  it('送信に失敗した場合は家庭の利用を停止しない', async () => {
+  it('送信に失敗した場合は家族の利用を停止しない', async () => {
     queue.on(SendMessageCommand).rejects(new Error('send'));
     await expect(deleteFamily(admin, () => body)).rejects.toThrow('send');
     expect(db.calls()).toHaveLength(0);

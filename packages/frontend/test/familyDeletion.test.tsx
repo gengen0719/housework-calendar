@@ -17,7 +17,7 @@ function setup() {
       onDeleted={onDeleted}
     />,
   );
-  fireEvent.click(screen.getByText('家庭の廃止'));
+  fireEvent.click(screen.getByText('家族の廃止'));
   fireEvent.click(screen.getByText('廃止の手続きに進む'));
   return onDeleted;
 }

@@ -48,7 +48,7 @@ export function App() {
       case 'deletion-accepted':
         return (
           <Typography role="status">
-            家庭の廃止を受け付けました。家族全員のアカウント情報と家庭のデータを削除しています。この画面を閉じてください。
+            家族の廃止を受け付けました。家族全員のアカウント情報と家族のデータを削除しています。この画面を閉じてください。
           </Typography>
         );
       case 'loading':
