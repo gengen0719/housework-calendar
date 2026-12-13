@@ -29,7 +29,7 @@ describe('通知の配備構成', () => {
     for (const env of ['staging', 'production'])
       templates[`Housework-${env}-Data`]!.resourceCountIs('AWS::DynamoDB::Table', 11);
   });
-  it('家庭の廃止を含めてLambdaは7つ', () => app().resourceCountIs('AWS::Lambda::Function', 7));
+  it('家族の廃止を含めてLambdaは7つ', () => app().resourceCountIs('AWS::Lambda::Function', 7));
   it.each(['staging', 'production'])('%sの通知を環境固有の運用鍵の作成後に配備する', (env) => {
     const template = templates[`Housework-${env}-App`]!;
     const keyResources = template.findResources('Custom::NotificationOperationalKey');
@@ -53,7 +53,7 @@ describe('通知の配備構成', () => {
     });
   });
   it('公開URLは元の2つだけ', () => app().resourceCountIs('AWS::Lambda::Url', 2));
-  it('通知と家庭廃止でそれぞれ専用のキューとDLQを持つ', () => {
+  it('通知と家族廃止でそれぞれ専用のキューとDLQを持つ', () => {
     const queues = app().findResources('AWS::SQS::Queue');
     const ids = Object.keys(queues);
     expect(ids).toHaveLength(4);

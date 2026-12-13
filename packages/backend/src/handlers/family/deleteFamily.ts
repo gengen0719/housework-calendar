@@ -16,11 +16,11 @@ const schema = z.strictObject({
 export async function deleteFamily(auth: AuthContext, readBody: () => unknown) {
   const { userId, familyId } = requireAdmin(requireMembership(auth));
   const parsed = schema.safeParse(readBody());
-  // 古い画面での操作やセッション再発行でも、表示した家庭以外には適用しない。
+  // 古い画面での操作やセッション再発行でも、表示した家族以外には適用しない。
   if (!parsed.success || parsed.data.familyId !== familyId)
     throw new ApiError(422, 'INVALID_REQUEST');
 
-  // SQSに届く前に家庭を利用停止しない。同時に依頼された場合は先に確定したIDを維持する。
+  // SQSに届く前に家族を利用停止しない。同時に依頼された場合は先に確定したIDを維持する。
   const requestId = await enqueueFamilyDeletion(familyId);
   await docClient.send(
     new TransactWriteCommand({

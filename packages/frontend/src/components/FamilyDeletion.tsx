@@ -61,9 +61,9 @@ export function FamilyDeletion({ familyId, familyName, authorized, onDeleted }: 
         '& summary': { cursor: 'pointer', color: 'text.secondary' },
       }}
     >
-      <summary>家庭の廃止</summary>
+      <summary>家族の廃止</summary>
       <Stack spacing={2} sx={{ mt: 2 }}>
-        <Typography>家族全員がこの家庭を利用できなくなります。</Typography>
+        <Typography>家族全員がこの家族を利用できなくなります。</Typography>
         <Button color="error" variant="outlined" onClick={() => setOpen(true)}>
           廃止の手続きに進む
         </Button>
@@ -80,7 +80,7 @@ export function FamilyDeletion({ familyId, familyName, authorized, onDeleted }: 
         <DialogContent>
           <Stack spacing={2}>
             <Alert severity="error" id="delete-warning">
-              家族全員のアプリ内アカウント情報と、家事の記録やお小遣いを含むこの家庭のすべてのデータが削除されます。
+              家族全員のアプリ内アカウント情報と、家事の記録やお小遣いを含むこの家族のすべてのデータが削除されます。
               <strong>この操作は元に戻せません。</strong>
             </Alert>
             <Typography>LINEアカウントやLINEグループは削除されません。</Typography>
