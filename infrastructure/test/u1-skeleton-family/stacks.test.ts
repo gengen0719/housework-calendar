@@ -15,6 +15,8 @@ import {
 } from '../fixtures/fakeSecrets.js';
 let distDir: string;
 let templates: Record<string, Template>;
+let accountWithIds: Template;
+let stagingWithConcurrency: Template;
 
 function makeApp(context: Record<string, string>): App {
   return new App({
@@ -39,6 +41,22 @@ beforeAll(() => {
       templates[stack.stackName] = Template.fromStack(child as never);
     }
   }
+
+  // 両環境のLambdaのバンドルを伴うため、設定を変えた構成もここで一度だけ合成する。
+  const configured = buildApp(
+    makeApp({
+      reservedConcurrency: '5',
+      githubOwner: 'octo',
+      githubRepo: 'housework',
+      githubOwnerId: '74813858',
+      githubRepoId: '1441628441',
+      budgetEmail: 'owner@example.com',
+    }),
+  );
+  accountWithIds = Template.fromStack(configured.node.findChild('Housework-Account') as never);
+  stagingWithConcurrency = Template.fromStack(
+    configured.node.findChild('Housework-staging-App') as never,
+  );
 }, 120_000);
 
 afterAll(() => {
@@ -144,12 +162,10 @@ describe('U1 CDK stacks', () => {
     expect(JSON.stringify(t('Housework-staging-App').toJSON())).not.toContain(
       'ReservedConcurrentExecutions',
     );
-    const app = buildApp(makeApp({ reservedConcurrency: '5' }));
-    const stack = app.node.findChild('Housework-staging-App');
-    Template.fromStack(stack as never).hasResourceProperties('AWS::Lambda::Function', {
+    stagingWithConcurrency.hasResourceProperties('AWS::Lambda::Function', {
       ReservedConcurrentExecutions: 5,
     });
-  }, 120_000);
+  });
 
   it('ロググループの保存は 30 日', () => {
     const app = t('Housework-staging-App');
@@ -347,16 +363,7 @@ describe('U1 CDK stacks', () => {
   });
 
   it('Account: ID を渡すと、名前だけの sub と ID 入りの sub の両方に完全一致で引き受けられる', () => {
-    const app = buildApp(
-      makeApp({
-        githubOwner: 'octo',
-        githubRepo: 'housework',
-        githubOwnerId: '74813858',
-        githubRepoId: '1441628441',
-        budgetEmail: 'owner@example.com',
-      }),
-    );
-    const account = Template.fromStack(app.node.findChild('Housework-Account') as never);
+    const account = accountWithIds;
     account.hasResourceProperties('AWS::IAM::Role', {
       RoleName: 'housework-calendar-github-staging-deploy',
       AssumeRolePolicyDocument: Match.objectLike({

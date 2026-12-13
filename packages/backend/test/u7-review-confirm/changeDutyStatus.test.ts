@@ -256,6 +256,7 @@ describe('changeDutyStatus（C8。BR8.2・BR8.4〜BR8.6、BR8.18）', () => {
 
 describe('changeDutyStatus のログ（observability。NFR2.51、NFR2.52）', () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -270,6 +271,8 @@ describe('changeDutyStatus のログ（observability。NFR2.51、NFR2.52）', ()
     lines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.event === name);
 
   it('成功で DUTY_STATUS_CHANGED（名前・単価を書かない）', async () => {
+    // CIで誤検出した、ミリ秒が単価と一致する時刻を再現する。
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW.getTime() + 120 });
     const w = world();
     seedTodo(w, 'todo', 2);
     seedMonthState(w.calendar, { month: MONTH, confirmed: false });
@@ -279,7 +282,9 @@ describe('changeDutyStatus のログ（observability。NFR2.51、NFR2.52）', ()
     expect(changed).toHaveLength(1);
     expect(changed[0]).toMatchObject({ action: 'markDone', fromStatus: 'todo', toStatus: 'done' });
     // 単価・種類の名前・子供の表示名を含まない
-    const line = JSON.stringify(changed[0]);
+    expect(changed[0]).not.toHaveProperty('unitPrice');
+    // 時刻のミリ秒や処理時間が偶然120になる場合もある。
+    const line = JSON.stringify({ ...changed[0], timestamp: undefined, durationMs: undefined });
     expect(line).not.toContain('120');
     expect(line).not.toContain('皿洗い');
     expect(line).not.toContain('太郎');
