@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
 import { mockClient } from 'aws-sdk-client-mock';
 import {
   DynamoDBDocumentClient,
@@ -15,12 +17,18 @@ import {
   findUserByLineId,
   getNotificationGroup,
 } from '../src/services/familyMemberService';
+const queue = mockClient(SQSClient);
 const db = mockClient(DynamoDBDocumentClient);
 const admin = { userId: 'second', familyId: 'A', role: 'admin' } as const;
 const body = { familyId: 'A', confirmation: '確認しました' };
-const pending = { familyId: 'A', deletionState: 'pending', deleteAfter: 1, adminUserId: 'moved' };
+const requestId = randomUUID();
+const event = { Records: [{ body: JSON.stringify({ familyId: 'A', requestId }) }] };
+const pending = { familyId: 'A', deletionRequestId: requestId, adminUserId: 'moved' };
 beforeEach(() => {
   db.reset();
+  queue.reset();
+  queue.on(SendMessageCommand).resolves({});
+  vi.stubEnv('FAMILY_DELETION_QUEUE_URL', 'queue');
   for (const name of [
     'FAMILIES',
     'USERS',
@@ -38,24 +46,43 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 describe('家庭の廃止', () => {
   it('管理者以外、確認文の不一致、画面と所属の不一致を拒否する', async () => {
-    await expect(
-      deleteFamily({ ...admin, role: 'child' }, () => body, new Date()),
-    ).rejects.toMatchObject({ status: 403 });
+    await expect(deleteFamily({ ...admin, role: 'child' }, () => body)).rejects.toMatchObject({
+      status: 403,
+    });
     for (const invalid of [
       { ...body, confirmation: '確認しました ' },
       { familyId: 'A' },
       undefined,
       { ...body, familyId: 'B' },
     ]) {
-      await expect(deleteFamily(admin, () => invalid, new Date())).rejects.toMatchObject({
+      await expect(deleteFamily(admin, () => invalid)).rejects.toMatchObject({
         status: 422,
       });
     }
     expect(db.calls()).toHaveLength(0);
+    expect(queue.calls()).toHaveLength(0);
+  });
+  it('送信に失敗した場合は家庭の利用を停止しない', async () => {
+    queue.on(SendMessageCommand).rejects(new Error('send'));
+    await expect(deleteFamily(admin, () => body)).rejects.toThrow('send');
+    expect(db.calls()).toHaveLength(0);
+  });
+  it('送信後に受付が失敗した依頼は処理しない', async () => {
+    db.on(TransactWriteCommand).rejects(new Error('conflict'));
+    await expect(deleteFamily(admin, () => body)).rejects.toThrow('conflict');
+    const sent = queue.commandCalls(SendMessageCommand)[0]!.args[0].input;
+    db.on(GetCommand).resolves({ Item: { familyId: 'A' } });
+    await handler({ Records: [{ body: sent.MessageBody! }] });
+    expect(db.commandCalls(ScanCommand)).toHaveLength(0);
+    expect(db.commandCalls(DeleteCommand)).toHaveLength(0);
   });
   it('権限を再確認し、招待の失効と削除予約を一括で行う', async () => {
     db.on(TransactWriteCommand).resolves({});
-    await deleteFamily(admin, () => body, new Date(1000));
+    await deleteFamily(admin, () => body);
+    const sent = queue.commandCalls(SendMessageCommand)[0]!.args[0].input;
+    expect(sent.QueueUrl).toBe('queue');
+    const job = JSON.parse(sent.MessageBody!);
+    expect(job).toEqual({ familyId: 'A', requestId: expect.any(String) });
     expect(db.commandCalls(TransactWriteCommand)[0]?.args[0].input.TransactItems).toMatchObject([
       {
         ConditionCheck: {
@@ -67,7 +94,7 @@ describe('家庭の廃止', () => {
         Update: {
           Key: { familyId: 'A' },
           UpdateExpression: expect.stringContaining('REMOVE currentInvitationToken'),
-          ExpressionAttributeValues: { ':after': 61000 },
+          ExpressionAttributeValues: { ':requestId': job.requestId },
         },
       },
     ]);
@@ -84,19 +111,24 @@ describe('家庭の廃止', () => {
       reason: 'FAMILY_DELETED',
     });
   });
-  it('索引が古くても廃止対象外の家庭は消さない', async () => {
-    db.on(QueryCommand).resolves({ Items: [{ familyId: 'A' }] });
-    db.on(GetCommand).resolves({ Item: { familyId: 'A' } });
-    await handler();
+  it('削除済みの重複配信と別の依頼IDは無視する', async () => {
+    db.on(GetCommand)
+      .resolvesOnce({})
+      .resolves({ Item: { familyId: 'A', deletionRequestId: 'different' } });
+    await handler(event);
+    await handler(event);
+    expect(db.commandCalls(GetCommand)).toHaveLength(2);
     expect(db.commandCalls(DeleteCommand)).toHaveLength(0);
     expect(db.commandCalls(ScanCommand)).toHaveLength(0);
   });
+  it('不正なメッセージではデータに触れず、失敗をSQSに返す', async () => {
+    await expect(handler({ Records: [{ body: '{"familyId":"A"}' }] })).rejects.toThrow(
+      'FAMILY_DELETION_FAILED',
+    );
+    expect(db.calls()).toHaveLength(0);
+  });
   it('全ページを処理し、現在の家族全員と紐づくデータだけを削除する', async () => {
     db.on(GetCommand).resolves({ Item: pending });
-    db.on(QueryCommand)
-      .resolves({ Items: [] })
-      .on(QueryCommand, { IndexName: 'pending-deletions' })
-      .resolves({ Items: [pending] });
     for (const TableName of ['CALENDAR', 'CHORE_TYPES', 'ADJUSTMENTS'])
       db.on(QueryCommand, { TableName })
         .resolvesOnce({ Items: [{ sk: 'row' }] })
@@ -126,12 +158,22 @@ describe('家庭の廃止', () => {
     });
     db.on(DeleteCommand).resolves({});
     db.on(TransactWriteCommand).resolves({});
-    await handler();
+    await handler(event);
     expect(db.commandCalls(ScanCommand, { TableName: 'USERS' })[1]?.args[0].input).toMatchObject({
       ExclusiveStartKey: { userId: 'cursor' },
       ConsistentRead: true,
       FilterExpression: 'familyId = :id',
       ExpressionAttributeValues: { ':id': 'A' },
+    });
+    expect(db.commandCalls(GetCommand)[0]?.args[0].input).toMatchObject({
+      Key: { familyId: 'A' },
+      ConsistentRead: true,
+    });
+    expect(
+      db.commandCalls(DeleteCommand, { TableName: 'FAMILIES' })[0]?.args[0].input,
+    ).toMatchObject({
+      ConditionExpression: 'deletionRequestId = :requestId',
+      ExpressionAttributeValues: { ':requestId': requestId },
     });
     const deleted = db.commandCalls(DeleteCommand).map((c) => c.args[0].input);
     expect(deleted.filter((d) => d.TableName === 'USERS').map((d) => d.Key?.userId)).toEqual([
@@ -163,9 +205,8 @@ describe('家庭の廃止', () => {
   });
   it('途中失敗時は削除予約を残す', async () => {
     db.on(GetCommand).resolves({ Item: pending });
-    db.on(QueryCommand).resolves({ Items: [pending] });
     db.on(ScanCommand).rejects(new Error('read'));
-    await expect(handler()).rejects.toThrow('FAMILY_DELETION_FAILED');
+    await expect(handler(event)).rejects.toThrow('FAMILY_DELETION_FAILED');
     expect(db.commandCalls(DeleteCommand)).toHaveLength(0);
   });
 });

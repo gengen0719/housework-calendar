@@ -53,7 +53,8 @@ describe('通知の配備構成', () => {
     });
   });
   it('公開URLは元の2つだけ', () => app().resourceCountIs('AWS::Lambda::Url', 2));
-  it('キューはWorkとDLQの2つ', () => app().resourceCountIs('AWS::SQS::Queue', 2));
+  it('通知と家庭廃止でそれぞれ専用のキューとDLQを持つ', () =>
+    app().resourceCountIs('AWS::SQS::Queue', 4));
   it('予定は5つ', () => app().resourceCountIs('AWS::Scheduler::Schedule', 5));
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
   it('アラームは環境に5つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 5));
@@ -96,11 +97,19 @@ describe('通知の配備構成', () => {
     for (const row of resources('AWS::Scheduler::Schedule'))
       expect(row.Properties.State).toBe('DISABLED');
   });
-  it('既定のSQS連携は無効', () => {
-    expect(resources('AWS::Lambda::EventSourceMapping')[0]!.Properties.Enabled).toBe(false);
+  it('既定の通知SQS連携は無効', () => {
+    expect(
+      resources('AWS::Lambda::EventSourceMapping').find((row) =>
+        JSON.stringify(row.Properties.EventSourceArn).includes('NotificationsWorkQueue'),
+      )!.Properties.Enabled,
+    ).toBe(false);
   });
   it('SQSは部分失敗とバッチ1', () => {
-    expect(resources('AWS::Lambda::EventSourceMapping')[0]!.Properties).toMatchObject({
+    expect(
+      resources('AWS::Lambda::EventSourceMapping').find((row) =>
+        JSON.stringify(row.Properties.EventSourceArn).includes('NotificationsWorkQueue'),
+      )!.Properties,
+    ).toMatchObject({
       BatchSize: 1,
       FunctionResponseTypes: ['ReportBatchItemFailures'],
       ScalingConfig: { MaximumConcurrency: 2 },

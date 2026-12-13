@@ -3,8 +3,8 @@ import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps }
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
-import * as events from 'aws-cdk-lib/aws-events';
-import * as targets from 'aws-cdk-lib/aws-events-targets';
+import * as sources from 'aws-cdk-lib/aws-lambda-event-sources';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -110,7 +110,7 @@ export class AppStack extends Stack {
       ENTRY: 'api',
     });
     this.apiFunction = api.fn;
-    this.createFamilyPurgeWorker(props);
+    const familyDeletionDlq = this.createFamilyPurgeWorker(props);
     this.lineFunction = this.createFunction('Line', 'line', props, {
       SSM_PREFIX: prefix,
       USERS_TABLE: props.users.tableName,
@@ -319,6 +319,7 @@ export class AppStack extends Stack {
 
     new NotificationConstruct(this, 'Notifications', {
       ...props,
+      familyDeletionDlq,
       api: this.apiFunction,
       line: this.lineFunction,
     });
@@ -407,6 +408,28 @@ export class AppStack extends Stack {
   }
 
   private createFamilyPurgeWorker(props: AppStackProps) {
+    const dlq = new sqs.Queue(this, 'FamilyDeletionDLQ', {
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      retentionPeriod: Duration.days(14),
+    });
+    const queue = new sqs.Queue(this, 'FamilyDeletionQueue', {
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      // 受付API（最大30秒）の終了後も、実行中の操作が終わるまで最低60秒待つ。
+      deliveryDelay: Duration.seconds(90),
+      visibilityTimeout: Duration.seconds(660),
+      retentionPeriod: Duration.days(4),
+      deadLetterQueue: { queue: dlq, maxReceiveCount: 10 },
+    });
+    this.apiFunction.addEnvironment('FAMILY_DELETION_QUEUE_URL', queue.queueUrl);
+    this.apiFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ['sqs:SendMessage'],
+        resources: [queue.queueArn],
+      }),
+    );
+
     const worker = new nodejs.NodejsFunction(this, 'FamilyPurge', {
       entry: path.join(ENTRIES_DIR, 'purgeFamilies.ts'),
       handler: 'handler',
@@ -416,7 +439,6 @@ export class AppStack extends Stack {
       architecture: lambda.Architecture.ARM_64,
       timeout: Duration.seconds(110),
       memorySize: 256,
-      retryAttempts: 0,
       logGroup: new logs.LogGroup(this, 'FamilyPurgeLogs', {
         retention: logs.RetentionDays.ONE_MONTH,
         removalPolicy: RemovalPolicy.DESTROY,
@@ -453,10 +475,10 @@ export class AppStack extends Stack {
         new iam.PolicyStatement({ actions: ['dynamodb:' + operation], resources }),
       );
     grant('GetItem', [props.families.tableArn]);
-    grant('Query', [
-      props.families.tableArn + '/index/pending-deletions',
-      ...partitions.map((t) => t.tableArn),
-    ]);
+    grant(
+      'Query',
+      partitions.map((t) => t.tableArn),
+    );
     grant(
       'Scan',
       shared.map((t) => t.tableArn),
@@ -466,10 +488,10 @@ export class AppStack extends Stack {
       [...partitions, ...shared, props.families, props.notificationPayloads].map((t) => t.tableArn),
     );
     grant('UpdateItem', [props.notificationDispatches.tableArn]);
-    new events.Rule(this, 'FamilyPurgeSchedule', {
-      schedule: events.Schedule.rate(Duration.minutes(2)),
-      targets: [new targets.LambdaFunction(worker)],
-    });
+    worker.addEventSource(
+      new sources.SqsEventSource(queue, { batchSize: 1, enabled: true, maxConcurrency: 2 }),
+    );
+    return dlq;
   }
 
   private createFunction(

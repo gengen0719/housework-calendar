@@ -150,8 +150,8 @@ describe('U8 CDK: api のロールは U8 で変わらない', () => {
     expect(actionsOnTable(apiStatements(), 'ChoreTypes')).toEqual(SIX_TABLE_ACTIONS);
   });
 
-  it('IAM の文の数は U7 のまま（U8 で文を足していない）', () => {
-    expect(apiStatements()).toHaveLength(13);
+  it('IAMの文は廃止依頼の送信を含めapi 14、line 10', () => {
+    expect(apiStatements()).toHaveLength(14);
     expect(lineStatements()).toHaveLength(10);
   });
 

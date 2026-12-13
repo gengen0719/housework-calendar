@@ -23,7 +23,7 @@ export async function listNotificationFamilies(
       TableName: tables.families(),
       Limit: 100,
       ProjectionExpression: 'familyId',
-      FilterExpression: 'attribute_not_exists(deletionState)',
+      FilterExpression: 'attribute_not_exists(deletionRequestId)',
       ConsistentRead: true,
       ExclusiveStartKey: cursor,
     }),
@@ -159,8 +159,8 @@ export function buildRotateInvitationItems(
       Key: { familyId: input.familyId },
       UpdateExpression: 'SET currentInvitationToken = :token, currentInvitationId = :invitationId',
       ConditionExpression: previousToken
-        ? 'attribute_exists(familyId) AND attribute_not_exists(deletionState) AND currentInvitationToken = :previousToken'
-        : 'attribute_exists(familyId) AND attribute_not_exists(deletionState) AND attribute_not_exists(currentInvitationToken)',
+        ? 'attribute_exists(familyId) AND attribute_not_exists(deletionRequestId) AND currentInvitationToken = :previousToken'
+        : 'attribute_exists(familyId) AND attribute_not_exists(deletionRequestId) AND attribute_not_exists(currentInvitationToken)',
       ExpressionAttributeValues: {
         ':token': input.invitation.token,
         ':invitationId': input.invitation.invitationId,
@@ -243,7 +243,7 @@ export function buildAcceptInvitationItems(
         TableName: tables.families(),
         Key: { familyId: input.familyId },
         ConditionExpression:
-          'currentInvitationToken = :token AND attribute_not_exists(deletionState)',
+          'currentInvitationToken = :token AND attribute_not_exists(deletionRequestId)',
         ExpressionAttributeValues: { ':token': input.token },
       },
     },

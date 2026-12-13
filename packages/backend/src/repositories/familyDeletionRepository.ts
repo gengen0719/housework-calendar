@@ -94,15 +94,10 @@ async function purgeNotifications(familyId: string) {
   }
 }
 
-export async function purgeFamily(familyId: string, now: number) {
-  // GSI は結果整合なので、削除開始前に必ず本表で確認する。
+export async function purgeFamily(familyId: string, requestId: string) {
+  // 受付が成立しなかった依頼、古い依頼、完了済みの重複配信は何もせず受領する。
   const family = await findById(familyId, { consistent: true });
-  if (
-    family?.deletionState !== 'pending' ||
-    typeof family.deleteAfter !== 'number' ||
-    family.deleteAfter > now
-  )
-    return;
+  if (family?.deletionRequestId !== requestId) return;
 
   const owned = {
     FilterExpression: 'familyId = :id',
@@ -172,8 +167,8 @@ export async function purgeFamily(familyId: string, now: number) {
     new DeleteCommand({
       TableName: tables.families(),
       Key: { familyId },
-      ConditionExpression: 'deletionState = :pending AND deleteAfter = :after',
-      ExpressionAttributeValues: { ':pending': 'pending', ':after': family.deleteAfter },
+      ConditionExpression: 'deletionRequestId = :requestId',
+      ExpressionAttributeValues: { ':requestId': requestId },
     }),
   );
 }

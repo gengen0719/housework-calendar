@@ -97,7 +97,7 @@ export async function findUserByLineId(lineUserId: string): Promise<Result<User,
 
 async function activeFamily(familyId: string) {
   const family = await familyRepository.findById(familyId, { consistent: true });
-  return !!family && !family.deletionState;
+  return !!family && !family.deletionRequestId;
 }
 
 /**
@@ -402,7 +402,7 @@ export async function resolveUsableInvitation(
   const invitation = await invitationRepository.findByToken(token);
   if (!invitation || invitation.status !== 'active') return err('INVITATION_INVALID');
   const family = await familyRepository.findById(invitation.familyId, { consistent: true });
-  if (!family || family.deletionState || family.currentInvitationToken !== token)
+  if (!family || family.deletionRequestId || family.currentInvitationToken !== token)
     return err('INVITATION_INVALID');
   if (!invitationRepository.isUsable(invitation, now)) return err('INVITATION_INVALID');
   return ok({ invitation, family });
@@ -728,7 +728,7 @@ export async function getNotificationGroup(
   >
 > {
   const family = await familyRepository.findById(ctx.familyId, { consistent: true });
-  if (!family || family.deletionState) return err('FAMILY_DELETED');
+  if (!family || family.deletionRequestId) return err('FAMILY_DELETED');
   if (kind === 'dailyReminder' && family.dailyReminderEnabled === false)
     return err('DAILY_REMINDER_DISABLED');
   if (kind === 'monthlySummary' && family.monthlySummaryEnabled === false)

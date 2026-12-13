@@ -1,30 +1,16 @@
-import { QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { docClient, tables } from '../lib/dynamoClient';
+import type { SQSRecord } from 'aws-lambda';
+import { failureCode } from '../lib/notificationFailure';
 import { purgeFamily } from '../repositories/familyDeletionRepository';
+import { deletionJob } from '../services/familyDeletionQueue';
 
-/** イベントの入力から削除対象を受け取らない。失敗時は家族の印が残り、次の定期実行で再開する。 */
-export async function handler() {
-  const now = Date.now();
-  let cursor: Record<string, unknown> | undefined;
-  let failed = false;
-  do {
-    const page = await docClient.send(
-      new QueryCommand({
-        TableName: tables.families(),
-        IndexName: 'pending-deletions',
-        KeyConditionExpression: 'deletionState = :pending AND deleteAfter <= :now',
-        ExpressionAttributeValues: { ':pending': 'pending', ':now': now },
-        ExclusiveStartKey: cursor,
-      }),
-    );
-    for (const item of page.Items ?? []) {
-      try {
-        await purgeFamily(item.familyId, now);
-      } catch {
-        failed = true;
-      }
+// 1件ずつ配信。失敗をLambdaに伝えてSQSで再試行し、本文はログに出さない。
+export async function handler(event: { Records: Pick<SQSRecord, 'body'>[] }) {
+  for (const record of event.Records) {
+    try {
+      const { familyId, requestId } = deletionJob.parse(JSON.parse(record.body));
+      await purgeFamily(familyId, requestId);
+    } catch (error) {
+      throw new Error(`FAMILY_DELETION_FAILED ${failureCode(error)}`);
     }
-    cursor = page.LastEvaluatedKey;
-  } while (cursor);
-  if (failed) throw new Error('FAMILY_DELETION_FAILED');
+  }
 }

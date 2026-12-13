@@ -69,7 +69,7 @@ describe('参加のトランザクションの組み立て', () => {
     expect(check?.TableName).toBe(FAMILIES_TABLE);
     expect(check?.Key).toEqual({ familyId: FAMILY_ID });
     expect(check?.ConditionExpression).toBe(
-      'currentInvitationToken = :token AND attribute_not_exists(deletionState)',
+      'currentInvitationToken = :token AND attribute_not_exists(deletionRequestId)',
     );
     expect(check?.ExpressionAttributeValues).toEqual({ ':token': TOKEN });
   });

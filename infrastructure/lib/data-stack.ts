@@ -53,14 +53,6 @@ export class DataStack extends Stack {
       partitionKey: { name: 'familyId', type: dynamodb.AttributeType.STRING },
     });
 
-    // 廃止を受け付けた家庭だけを定期処理から検索する。
-    this.families.addGlobalSecondaryIndex({
-      indexName: 'pending-deletions',
-      partitionKey: { name: 'deletionState', type: dynamodb.AttributeType.STRING },
-      sortKey: { name: 'deleteAfter', type: dynamodb.AttributeType.NUMBER },
-      projectionType: dynamodb.ProjectionType.KEYS_ONLY,
-    });
-
     this.processedLineEvents = new dynamodb.Table(this, 'ProcessedLineEvents', {
       ...common,
       partitionKey: { name: 'webhookEventId', type: dynamodb.AttributeType.STRING },
