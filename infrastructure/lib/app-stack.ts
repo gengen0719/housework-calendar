@@ -48,6 +48,7 @@ export const SPA_REWRITE_FUNCTION_CODE = `function handler(event) {
 
 export interface AppStackProps extends StackProps {
   envName: EnvName;
+  devinOrgId?: string;
   users: dynamodb.ITable;
   families: dynamodb.ITable;
   processedLineEvents: dynamodb.ITable;
@@ -400,7 +401,14 @@ export class AppStack extends Stack {
     });
 
     if (envName === 'staging') {
-      addCodexStagingReadOnly(this, bucket, this.distribution, securityHeaders, spaRewrite);
+      addCodexStagingReadOnly(
+        this,
+        bucket,
+        this.distribution,
+        securityHeaders,
+        spaRewrite,
+        props.devinOrgId,
+      );
     }
 
     new CfnOutput(this, 'DistributionDomain', { value: this.distribution.distributionDomainName });
