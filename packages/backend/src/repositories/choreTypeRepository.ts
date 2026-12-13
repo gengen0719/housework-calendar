@@ -182,7 +182,7 @@ export function buildCreateItems(input: CreateChoreTypeInput, now: Date) {
         ConditionExpression: 'attribute_not_exists(sk)',
       },
     },
-    requestRecordRepository.buildPutItem(input.request, now),
+    requestRecordRepository.buildPutItem(input.request, now, input.record.familyId),
   ];
 }
 

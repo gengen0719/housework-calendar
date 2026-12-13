@@ -91,7 +91,13 @@ export async function markBlocked(lineUserId: string, now: Date = new Date()): P
 
 export async function findUserByLineId(lineUserId: string): Promise<Result<User, 'NOT_FOUND'>> {
   const user = await userRepository.findByLineUserId(lineUserId);
-  return user ? ok(user) : err('NOT_FOUND');
+  if (!user || (user.familyId && !(await activeFamily(user.familyId)))) return err('NOT_FOUND');
+  return ok(user);
+}
+
+async function activeFamily(familyId: string) {
+  const family = await familyRepository.findById(familyId, { consistent: true });
+  return !!family && !family.deletionRequestId;
 }
 
 /**
@@ -109,7 +115,7 @@ export async function findFamilyChild(
 
 export async function getUserStatus(userId: string): Promise<Result<UserStatus, 'NOT_FOUND'>> {
   const user = await userRepository.findById(userId, { consistent: true });
-  if (!user) return err('NOT_FOUND');
+  if (!user || (user.familyId && !(await activeFamily(user.familyId)))) return err('NOT_FOUND');
   return ok({
     friendStatus: user.friendStatus,
     ...(user.familyId ? { familyId: user.familyId } : {}),
@@ -396,7 +402,8 @@ export async function resolveUsableInvitation(
   const invitation = await invitationRepository.findByToken(token);
   if (!invitation || invitation.status !== 'active') return err('INVITATION_INVALID');
   const family = await familyRepository.findById(invitation.familyId, { consistent: true });
-  if (!family || family.currentInvitationToken !== token) return err('INVITATION_INVALID');
+  if (!family || family.deletionRequestId || family.currentInvitationToken !== token)
+    return err('INVITATION_INVALID');
   if (!invitationRepository.isUsable(invitation, now)) return err('INVITATION_INVALID');
   return ok({ invitation, family });
 }
@@ -714,11 +721,14 @@ export async function getNotificationGroup(
 ): Promise<
   Result<
     string,
-    'NOTIFICATION_GROUP_NOT_REGISTERED' | 'DAILY_REMINDER_DISABLED' | 'MONTHLY_SUMMARY_DISABLED'
+    | 'FAMILY_DELETED'
+    | 'NOTIFICATION_GROUP_NOT_REGISTERED'
+    | 'DAILY_REMINDER_DISABLED'
+    | 'MONTHLY_SUMMARY_DISABLED'
   >
 > {
   const family = await familyRepository.findById(ctx.familyId, { consistent: true });
-  if (!family) throw new Error(`利用者の家族の記録が見つかりません: ${ctx.familyId}`);
+  if (!family || family.deletionRequestId) return err('FAMILY_DELETED');
   if (kind === 'dailyReminder' && family.dailyReminderEnabled === false)
     return err('DAILY_REMINDER_DISABLED');
   if (kind === 'monthlySummary' && family.monthlySummaryEnabled === false)

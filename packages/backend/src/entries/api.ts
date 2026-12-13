@@ -12,6 +12,7 @@ import { removeChoreType } from '../handlers/choreType/remove';
 import { saveChoreTypeOrder } from '../handlers/choreType/saveOrder';
 import { setChoreTypeActive } from '../handlers/choreType/setActive';
 import { updateChoreType } from '../handlers/choreType/update';
+import { deleteFamily } from '../handlers/family/deleteFamily';
 import { createFamily } from '../handlers/family/createFamily';
 import { getMe } from '../handlers/family/getMe';
 import { getNotificationGroup } from '../handlers/family/getNotificationGroup';
@@ -245,6 +246,11 @@ export const routes: Record<string, Route> = {
     return { status: 200, body: await unconfirmMonth(auth, params.month ?? '') };
   },
   // U2: 家族のメンバーの一覧（メンバー全員）と招待（管理者だけ。権限の確かめは各ハンドラーで requireMembership → requireAdmin）
+  'DELETE /v1/family': async ({ event, config, now }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    await deleteFamily(auth, () => readJsonBody(event));
+    return { status: 202, body: { accepted: true }, headers: NO_STORE_HEADERS };
+  },
   'GET /v1/family/members': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
     return { status: 200, body: await listMembers(auth) };

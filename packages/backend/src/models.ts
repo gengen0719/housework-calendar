@@ -112,6 +112,8 @@ export interface DutyRefRecord {
 
 /** 家族（entities.md の Family）。管理者は 1 人だけ。 */
 export interface Family {
+  /** 廃止を受け付けた場合だけ、SQSの依頼IDを持つ。 */
+  deletionRequestId?: string;
   familyId: string;
   name: string;
   adminUserId: string;

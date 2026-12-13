@@ -151,7 +151,7 @@ describe('画面用 API の受け口（振り分けと共通のエラー）', ()
     expect(logs.join('\n')).not.toContain(VALID_ID_TOKEN);
   });
 
-  it('家族が記録と食い違っているときの GET /v1/me は 500', async () => {
+  it('家族が記録と食い違っているときの GET /v1/me は 401', async () => {
     world.users.set('user-hanako', {
       ...(world.users.get('user-hanako') as object),
       familyId: 'fam-missing',
@@ -160,7 +160,7 @@ describe('画面用 API の受け口（振り分けと共通のエラー）', ()
     const created = asResult(await handler(session({ idToken: VALID_ID_TOKEN })));
     const { sessionToken } = JSON.parse(String(created.body)) as { sessionToken: string };
     const me = asResult(await handler(apiRequest('GET', '/v1/me', { token: sessionToken })));
-    expect(me.statusCode).toBe(500);
+    expect(me.statusCode).toBe(401);
   });
 
   it('記録が消えた利用者のセッションの GET /v1/me は 401', async () => {

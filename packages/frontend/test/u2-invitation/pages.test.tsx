@@ -98,6 +98,8 @@ describe('FamilySettingsPage', () => {
     const authorized = scripted([new ApiFailure(0, 'SERVICE_TEMPORARILY_UNAVAILABLE'), MEMBERS]);
     render(
       <FamilySettingsPage
+        familyId="fam"
+        onDeleted={vi.fn()}
         familyName="田中家"
         role="child"
         authorized={authorized}
@@ -106,11 +108,14 @@ describe('FamilySettingsPage', () => {
     );
     fireEvent.click(await screen.findByTestId('retry-button'));
     expect(await screen.findAllByTestId('member-row')).toHaveLength(1);
+    expect(screen.queryByText('家庭の廃止')).not.toBeInTheDocument();
   });
   it('招待を作る要求が 403 で断られたら理由の文言を出す', async () => {
     const authorized = scripted([MEMBERS, null, new ApiFailure(403, 'ADMIN_ONLY')]);
     render(
       <FamilySettingsPage
+        familyId="fam"
+        onDeleted={vi.fn()}
         familyName="田中家"
         role="admin"
         authorized={authorized}
@@ -131,6 +136,8 @@ describe('FamilySettingsPage', () => {
     const authorized = scripted([MEMBERS, current]);
     render(
       <FamilySettingsPage
+        familyId="fam"
+        onDeleted={vi.fn()}
         familyName="田中家"
         role="admin"
         authorized={authorized}
@@ -148,6 +155,8 @@ describe('FamilySettingsPage', () => {
     const onBack = vi.fn();
     render(
       <FamilySettingsPage
+        familyId="fam"
+        onDeleted={vi.fn()}
         familyName="田中家"
         role="child"
         authorized={scripted([MEMBERS])}

@@ -150,8 +150,8 @@ describe('U8 CDK: api のロールは U8 で変わらない', () => {
     expect(actionsOnTable(apiStatements(), 'ChoreTypes')).toEqual(SIX_TABLE_ACTIONS);
   });
 
-  it('IAM の文の数は U7 のまま（U8 で文を足していない）', () => {
-    expect(apiStatements()).toHaveLength(13);
+  it('IAMの文は廃止依頼の送信を含めapi 14、line 10', () => {
+    expect(apiStatements()).toHaveLength(14);
     expect(lineStatements()).toHaveLength(10);
   });
 
@@ -169,8 +169,8 @@ describe('U8 CDK: api のロールは U8 で変わらない', () => {
 describe('U8 CDK: 数と設定が U8 の前後で変わらない（NFR1.33）', () => {
   it('テーブル・Lambda・ロググループ・MetricFilter・アラームの数が U7 のまま', () => {
     t('Housework-staging-Data').resourceCountIs('AWS::DynamoDB::Table', 11);
-    t('Housework-staging-App').resourceCountIs('AWS::Lambda::Function', 6);
-    t('Housework-staging-App').resourceCountIs('AWS::Logs::LogGroup', 4);
+    t('Housework-staging-App').resourceCountIs('AWS::Lambda::Function', 7);
+    t('Housework-staging-App').resourceCountIs('AWS::Logs::LogGroup', 5);
     t('Housework-staging-App').resourceCountIs('AWS::Logs::MetricFilter', 1);
     t('Housework-staging-App').resourceCountIs('AWS::CloudWatch::Alarm', 5);
     t('Housework-production-App').resourceCountIs('AWS::CloudWatch::Alarm', 5);

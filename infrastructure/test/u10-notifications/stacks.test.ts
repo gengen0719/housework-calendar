@@ -29,8 +29,7 @@ describe('通知の配備構成', () => {
     for (const env of ['staging', 'production'])
       templates[`Housework-${env}-Data`]!.resourceCountIs('AWS::DynamoDB::Table', 11);
   });
-  it('通知処理と運用鍵の作成を含めてLambdaは6つ', () =>
-    app().resourceCountIs('AWS::Lambda::Function', 6));
+  it('家庭の廃止を含めてLambdaは7つ', () => app().resourceCountIs('AWS::Lambda::Function', 7));
   it.each(['staging', 'production'])('%sの通知を環境固有の運用鍵の作成後に配備する', (env) => {
     const template = templates[`Housework-${env}-App`]!;
     const keyResources = template.findResources('Custom::NotificationOperationalKey');
@@ -54,7 +53,23 @@ describe('通知の配備構成', () => {
     });
   });
   it('公開URLは元の2つだけ', () => app().resourceCountIs('AWS::Lambda::Url', 2));
-  it('キューはWorkとDLQの2つ', () => app().resourceCountIs('AWS::SQS::Queue', 2));
+  it('通知と家庭廃止でそれぞれ専用のキューとDLQを持つ', () => {
+    const queues = app().findResources('AWS::SQS::Queue');
+    const ids = Object.keys(queues);
+    expect(ids).toHaveLength(4);
+    for (const [source, deadLetter] of [
+      ['NotificationsWorkQueue', 'NotificationsDeadLetterQueue'],
+      ['FamilyDeletionQueue', 'FamilyDeletionDLQ'],
+    ] as const) {
+      const queueId = ids.find((id) => id.startsWith(source));
+      const dlqId = ids.find((id) => id.startsWith(deadLetter));
+      expect(queueId).toBeDefined();
+      expect(dlqId).toBeDefined();
+      expect(queues[queueId!]!.Properties.RedrivePolicy.deadLetterTargetArn).toEqual({
+        'Fn::GetAtt': [dlqId, 'Arn'],
+      });
+    }
+  });
   it('予定は5つ', () => app().resourceCountIs('AWS::Scheduler::Schedule', 5));
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
   it('アラームは環境に5つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 5));
@@ -89,7 +104,7 @@ describe('通知の配備構成', () => {
     );
   });
   it('ログは運用鍵作成を含めて4グループで30日', () => {
-    app().resourceCountIs('AWS::Logs::LogGroup', 4);
+    app().resourceCountIs('AWS::Logs::LogGroup', 5);
     for (const row of resources('AWS::Logs::LogGroup'))
       expect(row.Properties.RetentionInDays).toBe(30);
   });
@@ -97,11 +112,19 @@ describe('通知の配備構成', () => {
     for (const row of resources('AWS::Scheduler::Schedule'))
       expect(row.Properties.State).toBe('DISABLED');
   });
-  it('既定のSQS連携は無効', () => {
-    expect(resources('AWS::Lambda::EventSourceMapping')[0]!.Properties.Enabled).toBe(false);
+  it('既定の通知SQS連携は無効', () => {
+    expect(
+      resources('AWS::Lambda::EventSourceMapping').find((row) =>
+        JSON.stringify(row.Properties.EventSourceArn).includes('NotificationsWorkQueue'),
+      )!.Properties.Enabled,
+    ).toBe(false);
   });
   it('SQSは部分失敗とバッチ1', () => {
-    expect(resources('AWS::Lambda::EventSourceMapping')[0]!.Properties).toMatchObject({
+    expect(
+      resources('AWS::Lambda::EventSourceMapping').find((row) =>
+        JSON.stringify(row.Properties.EventSourceArn).includes('NotificationsWorkQueue'),
+      )!.Properties,
+    ).toMatchObject({
       BatchSize: 1,
       FunctionResponseTypes: ['ReportBatchItemFailures'],
       ScalingConfig: { MaximumConcurrency: 2 },

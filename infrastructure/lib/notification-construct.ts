@@ -27,6 +27,7 @@ function scheduleCron(time: string, dayOfMonth: string): string {
 }
 
 interface Props extends AppStackProps {
+  familyDeletionDlq: sqs.IQueue;
   api: nodejs.NodejsFunction;
   line: nodejs.NodejsFunction;
 }
@@ -308,7 +309,9 @@ export class NotificationConstruct extends Construct {
         treatMissingData: missing,
         comparisonOperator: comparison,
         // backup-onlyでは外向き通知の欠測を警報にしない。実行障害/DLQのメールは有効。
-        actionsEnabled: name === 'NotifyHealth' ? enabled : enabled || backupsEnabled,
+        actionsEnabled:
+          name === 'FamilyDeletionDeadLetters' ||
+          (name === 'NotifyHealth' ? enabled : enabled || backupsEnabled),
       });
       a.addAlarmAction(new actions.SnsAction(topic));
     };
@@ -335,6 +338,16 @@ export class NotificationConstruct extends Construct {
       cw.TreatMissingData.BREACHING,
       cw.ComparisonOperator.LESS_THAN_THRESHOLD,
     );
+    if (props.notificationEmail)
+      alarm(
+        'FamilyDeletionDeadLetters',
+        props.familyDeletionDlq.metricApproximateNumberOfMessagesVisible({
+          period: Duration.minutes(1),
+          statistic: 'Maximum',
+        }),
+        1,
+        cw.TreatMissingData.NOT_BREACHING,
+      );
     alarm(
       'DeadLetters',
       dlq.metricApproximateNumberOfMessagesVisible({

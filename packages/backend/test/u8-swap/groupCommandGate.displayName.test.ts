@@ -63,6 +63,7 @@ describe('runGroupOperation の表示名とログ（BR9.18、NFR2.65）', () => 
   });
 
   it('NOT_FAMILY_MEMBER のログには理由とアプリの利用者 ID だけがある', async () => {
+    seedFamily(world.families, { familyId: 'fam-other' });
     seedUser(world.users, 'jiro', { familyId: 'fam-other', role: 'child' });
     await groupCommandGate.runGroupOperation(FAKE_U8_GROUP_ID, 'U_jiro', async () => 1);
     const row = JSON.parse(logs.find((l) => l.includes('GROUP_COMMAND_REJECTED')) ?? '{}');

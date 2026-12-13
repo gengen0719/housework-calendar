@@ -343,3 +343,10 @@ export function unconfirmMonth(token: string, month: string, signal?: AbortSigna
     ...(signal ? { signal } : {}),
   });
 }
+
+export function deleteFamily(token: string, familyId: string, confirmation: string) {
+  return request<{ accepted: true }>('DELETE', '/v1/family', {
+    token,
+    body: { familyId, confirmation },
+  });
+}
