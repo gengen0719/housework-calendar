@@ -94,6 +94,7 @@ describe('通知の入口とキュー応答', () => {
         scheduledTime: 'not-a-date',
       }),
     ).rejects.toThrow('NOTIFY_ENTRY_FAILED');
+    expect(alerts.operationalAlert).toHaveBeenCalledExactlyOnceWith('notify', 'invalid');
     expect(log).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'NOTIFY_ENTRY_DIAGNOSTIC',
