@@ -5,6 +5,7 @@ import { removeInvitationParam, readInvitationParam } from '../invitation/readIn
 import { ensureReady, getIdToken, LoginRedirect } from '../liff/liffClient';
 
 export type SessionState =
+  | { kind: 'deletion-accepted' }
   | { kind: 'loading' }
   | { kind: 'redirecting' }
   | { kind: 'not-friend' }
@@ -130,5 +131,20 @@ export function useSession() {
     );
   }, []);
 
-  return { state, reload, createFamily, authorized, invitation, closeInvitation, joined };
+  const endSession = useCallback(() => {
+    tokenRef.current = undefined;
+    pendingKeyRef.current = undefined;
+    setInvitation(undefined);
+    setState({ kind: 'deletion-accepted' });
+  }, []);
+  return {
+    state,
+    endSession,
+    reload,
+    createFamily,
+    authorized,
+    invitation,
+    closeInvitation,
+    joined,
+  };
 }

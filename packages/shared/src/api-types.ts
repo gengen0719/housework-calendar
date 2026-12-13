@@ -325,3 +325,5 @@ export interface AllowanceMonthView {
   lastMonth: string;
   allowances: Allowance[];
 }
+
+export const FAMILY_DELETION_CONFIRMATION = '確認しました';

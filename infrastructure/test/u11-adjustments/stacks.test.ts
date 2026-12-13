@@ -86,7 +86,7 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(variables('line')).not.toHaveProperty('ADJUSTMENTS_TABLE');
   });
   it('既存Lambda/予定/有料警報は増やさない', () => {
-    app().resourceCountIs('AWS::Lambda::Function', 6);
+    app().resourceCountIs('AWS::Lambda::Function', 7);
     app().resourceCountIs('AWS::Scheduler::Schedule', 5);
     app().resourceCountIs('AWS::CloudWatch::Alarm', 5);
   });
@@ -124,4 +124,21 @@ describe('調整表と通知に依存しないバックアップ', () => {
         new App({ context: { ...base, ...activation, stagingNotificationEstimatedJpy: 101 } }),
       ),
     ).toThrow());
+});
+
+describe('家庭の廃止', () => {
+  it.each(['staging', 'production'])(
+    '%s で廃止の予約を取得し、通知の有効化に依存せず定期実行する',
+    (env) => {
+      templates[`Housework-${env}-Data`]!.hasResourceProperties('AWS::DynamoDB::Table', {
+        GlobalSecondaryIndexes: [
+          { IndexName: 'pending-deletions', Projection: { ProjectionType: 'KEYS_ONLY' } },
+        ],
+      });
+      templates[`Housework-${env}-App`]!.hasResourceProperties('AWS::Events::Rule', {
+        ScheduleExpression: 'rate(2 minutes)',
+        State: 'ENABLED',
+      });
+    },
+  );
 });

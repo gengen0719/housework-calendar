@@ -3,6 +3,8 @@ import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps }
 import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
+import * as events from 'aws-cdk-lib/aws-events';
+import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
@@ -108,6 +110,7 @@ export class AppStack extends Stack {
       ENTRY: 'api',
     });
     this.apiFunction = api.fn;
+    this.createFamilyPurgeWorker(props);
     this.lineFunction = this.createFunction('Line', 'line', props, {
       SSM_PREFIX: prefix,
       USERS_TABLE: props.users.tableName,
@@ -401,6 +404,72 @@ export class AppStack extends Stack {
 
     new CfnOutput(this, 'DistributionDomain', { value: this.distribution.distributionDomainName });
     new CfnOutput(this, 'ApiFunctionUrl', { value: apiUrl.url });
+  }
+
+  private createFamilyPurgeWorker(props: AppStackProps) {
+    const worker = new nodejs.NodejsFunction(this, 'FamilyPurge', {
+      entry: path.join(ENTRIES_DIR, 'purgeFamilies.ts'),
+      handler: 'handler',
+      depsLockFilePath: LOCK_FILE,
+      projectRoot: REPO_ROOT,
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      timeout: Duration.seconds(110),
+      memorySize: 256,
+      retryAttempts: 0,
+      logGroup: new logs.LogGroup(this, 'FamilyPurgeLogs', {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+      environment: {
+        USERS_TABLE: props.users.tableName,
+        FAMILIES_TABLE: props.families.tableName,
+        REQUEST_RECORDS_TABLE: props.requestRecords.tableName,
+        ADJUSTMENTS_TABLE: props.adjustments.tableName,
+        INVITATIONS_TABLE: props.invitations.tableName,
+        NOTIFICATION_GROUPS_TABLE: props.notificationGroups.tableName,
+        CHORE_TYPES_TABLE: props.choreTypes.tableName,
+        CALENDAR_TABLE: props.calendar.tableName,
+        NOTIFICATION_DISPATCHES_TABLE: props.notificationDispatches.tableName,
+        NOTIFICATION_PAYLOADS_TABLE: props.notificationPayloads.tableName,
+      },
+      bundling: {
+        minify: true,
+        target: 'node22',
+        format: nodejs.OutputFormat.CJS,
+        bundleAwsSDK: true,
+      },
+    });
+    const partitions = [props.calendar, props.choreTypes, props.adjustments];
+    const shared = [
+      props.users,
+      props.requestRecords,
+      props.invitations,
+      props.notificationGroups,
+      props.notificationDispatches,
+    ];
+    const grant = (operation: string, resources: string[]) =>
+      worker.addToRolePolicy(
+        new iam.PolicyStatement({ actions: ['dynamodb:' + operation], resources }),
+      );
+    grant('GetItem', [props.families.tableArn]);
+    grant('Query', [
+      props.families.tableArn + '/index/pending-deletions',
+      ...partitions.map((t) => t.tableArn),
+    ]);
+    grant(
+      'Scan',
+      shared.map((t) => t.tableArn),
+    );
+    grant(
+      'DeleteItem',
+      [...partitions, ...shared, props.families, props.notificationPayloads].map((t) => t.tableArn),
+    );
+    grant('UpdateItem', [props.notificationDispatches.tableArn]);
+    new events.Rule(this, 'FamilyPurgeSchedule', {
+      schedule: events.Schedule.rate(Duration.minutes(2)),
+      targets: [new targets.LambdaFunction(worker)],
+    });
   }
 
   private createFunction(

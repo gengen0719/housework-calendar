@@ -29,8 +29,7 @@ describe('通知の配備構成', () => {
     for (const env of ['staging', 'production'])
       templates[`Housework-${env}-Data`]!.resourceCountIs('AWS::DynamoDB::Table', 11);
   });
-  it('通知処理と運用鍵の作成を含めてLambdaは6つ', () =>
-    app().resourceCountIs('AWS::Lambda::Function', 6));
+  it('家庭の廃止を含めてLambdaは7つ', () => app().resourceCountIs('AWS::Lambda::Function', 7));
   it.each(['staging', 'production'])('%sの通知を環境固有の運用鍵の作成後に配備する', (env) => {
     const template = templates[`Housework-${env}-App`]!;
     const keyResources = template.findResources('Custom::NotificationOperationalKey');
@@ -89,7 +88,7 @@ describe('通知の配備構成', () => {
     );
   });
   it('ログは運用鍵作成を含めて4グループで30日', () => {
-    app().resourceCountIs('AWS::Logs::LogGroup', 4);
+    app().resourceCountIs('AWS::Logs::LogGroup', 5);
     for (const row of resources('AWS::Logs::LogGroup'))
       expect(row.Properties.RetentionInDays).toBe(30);
   });

@@ -24,12 +24,15 @@ import type { NotificationGroupState } from '../hooks/useNotificationGroup';
 import type { Authorized } from '../hooks/useSession';
 import { formatExpiry } from '../invitation/formatExpiry';
 import { shareText } from '../liff/share';
+import { FamilyDeletion } from '../components/FamilyDeletion';
 import { ErrorRetry } from './ErrorRetry';
 
 /** 役割は色だけでなく文字で出す（NFR9.2） */
 const ROLE_LABELS: Record<Role, string> = { admin: '管理者', child: '子供' };
 
 interface Props {
+  familyId: string;
+  onDeleted: () => void;
   familyName: string;
   role: Role;
   authorized: Authorized;
@@ -49,6 +52,8 @@ function isRetryable(e: unknown): boolean {
 
 /** F1〜F4: メンバーの一覧と、管理者だけの招待用のリンク。 */
 export function FamilySettingsPage({
+  familyId,
+  onDeleted,
   familyName,
   role,
   authorized,
@@ -90,6 +95,15 @@ export function FamilySettingsPage({
       <NotificationGroupSection state={notificationGroup} />
       {isAdmin && <MonthlySummarySection authorized={authorized} />}
       {isAdmin && <InvitationSection familyName={familyName} authorized={authorized} />}
+      {isAdmin && (
+        <FamilyDeletion
+          key={familyId}
+          familyId={familyId}
+          familyName={familyName}
+          authorized={authorized}
+          onDeleted={onDeleted}
+        />
+      )}
     </Stack>
   );
 }

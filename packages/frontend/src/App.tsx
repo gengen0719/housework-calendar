@@ -14,8 +14,16 @@ const AllowancePage = lazy(() =>
   import('./pages/AllowancePage').then((module) => ({ default: module.AllowancePage })),
 );
 export function App() {
-  const { state, reload, createFamily, authorized, invitation, closeInvitation, joined } =
-    useSession();
+  const {
+    state,
+    endSession,
+    reload,
+    createFamily,
+    authorized,
+    invitation,
+    closeInvitation,
+    joined,
+  } = useSession();
   const [showSettings, setShowSettings] = useState(false);
   const [showChoreTypes, setShowChoreTypes] = useState(false);
   const [chorePurpose, setChorePurpose] = useState<'regular' | 'adhoc'>('regular');
@@ -37,6 +45,12 @@ export function App() {
   );
   function renderScreen() {
     switch (state.kind) {
+      case 'deletion-accepted':
+        return (
+          <Typography role="status">
+            家庭の廃止を受け付けました。家族全員のアカウント情報と家庭のデータを削除しています。この画面を閉じてください。
+          </Typography>
+        );
       case 'loading':
       case 'redirecting':
         return (
@@ -96,6 +110,8 @@ export function App() {
         if (showSettings) {
           return (
             <FamilySettingsPage
+              familyId={family.familyId}
+              onDeleted={endSession}
               onOpenChoreTypes={() => {
                 setChorePurpose('regular');
                 setShowChoreTypes(true);
