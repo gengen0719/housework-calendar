@@ -37,6 +37,7 @@ function world(): ReturnType<typeof setupWorld> {
 describe('confirmMonth（C8。BR8.11、BR8.14〜BR8.16、NFR2.46）', () => {
   afterEach(() => {
     resetDutyReassignedHooks();
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -112,6 +113,8 @@ describe('confirmMonth（C8。BR8.11、BR8.14〜BR8.16、NFR2.46）', () => {
   });
 
   it('書き込みのあとの読み取りが例外でも、確定は成功し、警告に名前・単価を書かない（フックは呼ばない）', async () => {
+    // CIで誤検出した、ミリ秒が単価と一致する時刻を再現する。
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW.getTime() + 120 });
     const w = world();
     seedDuty(w.calendar, {
       dutyId: FAKE_U7_DUTY_ID_A,
@@ -140,7 +143,11 @@ describe('confirmMonth（C8。BR8.11、BR8.14〜BR8.16、NFR2.46）', () => {
     for (const line of lines) {
       expect(line).not.toContain('太郎');
       expect(line).not.toContain('皿洗い');
-      expect(line).not.toContain('120');
+      const entry = JSON.parse(line) as Record<string, unknown>;
+      expect(entry).not.toHaveProperty('unitPrice');
+      expect(
+        JSON.stringify({ ...entry, timestamp: undefined, durationMs: undefined }),
+      ).not.toContain('120');
     }
   });
 
