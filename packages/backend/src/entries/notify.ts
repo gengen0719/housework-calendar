@@ -16,46 +16,13 @@ import { operationalAlert } from '../services/operationalAlertService';
 import {
   operationalKey,
   watchdog,
+  WatchdogFailure,
   cleanup,
   backup,
 } from '../services/notificationMaintenanceService';
 import { requireEnv } from '../lib/config';
+import { failureCode } from '../lib/notificationFailure';
 import { logger } from '../lib/logger';
-
-const inputErrors = new Set([
-  'INVALID_BATCH',
-  'INVALID_EVENT',
-  'INVALID_NOTIFICATION',
-  'NOT_MONTH_END',
-  'INACTIVE_NOTIFICATION',
-  'MISSING_OPERATIONAL_KEY',
-  'WATCHDOG_FAILED',
-  'CLEANUP_FAILED',
-]);
-const serviceErrors = new Set([
-  'AccessDenied',
-  'AccessDeniedException',
-  'AbortError',
-  'TimeoutError',
-  'ParameterNotFound',
-  'InvalidKeyId',
-  'ResourceNotFoundException',
-  'ValidationException',
-  'ProvisionedThroughputExceededException',
-  'ThrottlingException',
-  'TransactionCanceledException',
-  'QueueDoesNotExist',
-  'KMSAccessDeniedException',
-]);
-
-function failureCode(error: unknown): string {
-  if (!(error instanceof Error)) return 'UNKNOWN';
-  if (inputErrors.has(error.message)) return error.message;
-  if (serviceErrors.has(error.name)) return error.name;
-  if (/^環境変数 [A-Z_]+ が設定されていません$/.test(error.message))
-    return 'MISSING_ENVIRONMENT_VARIABLE';
-  return 'UNKNOWN';
-}
 
 export async function handler(event: unknown): Promise<SQSBatchResponse | void> {
   const backupOnly =
@@ -154,8 +121,11 @@ export async function handler(event: unknown): Promise<SQSBatchResponse | void> 
       kind,
       targetDate,
       errorCode: failureCode(error),
+      ...(error instanceof WatchdogFailure
+        ? { watchdogStage: error.stage, causeCode: error.causeCode }
+        : {}),
     });
-    await operationalAlert('notify', 'invalid');
+    await operationalAlert('notify', operation === 'watchdog' ? 'internal' : 'invalid');
     throw new Error('NOTIFY_ENTRY_FAILED');
   }
 }

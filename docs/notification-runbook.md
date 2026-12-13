@@ -53,6 +53,12 @@ AWS コンソールで対象環境の DynamoDB の Families テーブルを開�
 
 RUNは列挙完了とexpected/completedを持ち、0家族も完了になります。家族の完了マーカーで重複を数えません。5分以上未完了、SQS最古年齢120秒以上、watchdog失敗はNotifyHealthと定型メールで追います。watchdogが止まると欠測アラームになります。DLQは自動再投入しません。不正入力と期限切れを区別して原因を直し、古い仕事を別キーで送り直さないでください。
 
+watchdog の内部障害メール（`reason: internal`）が届いたら、同時刻の notify ログで `NOTIFY_ENTRY_DIAGNOSTIC` の `operation: watchdog` を探します。同じ Lambda リクエスト ID の `REPORT` と再試行結果も確認します。1回の実行で内部障害の通知を試みるのは1回です。再試行での失敗、キュー滞留、予定未完了、CloudWatch アラームは別途通知されます。
+
+- `watchdogStage` が `queueAge` なら CloudWatch の SQS 指標取得、`getRun` なら予定判定と DynamoDB の実行記録、`queueAgeAlert` / `runMissingAlert` なら滞留・予定未完了の通知処理を調べます。
+- `stagingHealth` は追加監視の設定、`putMetricData` は NotifyHealth の書き込みを確認します。個別指標の取得失敗は `STAGING_HEALTH_READ_FAILED` の `target`、`metric`、`errorCode` を確認します。
+- `causeCode` は許可した原因コードです。`ThrottlingException` なら API 制限、`AbortError` なら処理の時間制限を確認します。未分類の例外は `UNKNOWN` とし、例外本文やスタックは記録しません。
+
 通知時刻は [`infrastructure/cdk.json`](../infrastructure/cdk.json) の `context` にある `notificationDailyTime` と `notificationMonthlyTime` を JST の `HH:mm` で設定します（例 `17:30`）。既定値はそれぞれ `16:00` と `09:00` です。このファイルの値はステージングと本番の通常デプロイで使われ、Scheduler と watchdog に反映されます。通知の受付と送信期限は Scheduler が渡した予定時刻を起点に計算し、15分後に期限切れになります。
 
 ## 清掃と復旧

@@ -1,5 +1,6 @@
 import { GetMetricStatisticsCommand, type CloudWatchClient } from '@aws-sdk/client-cloudwatch';
 import { requireEnv } from '../lib/config';
+import { failureCode } from '../lib/notificationFailure';
 import { logger } from '../lib/logger';
 
 interface Check {
@@ -72,8 +73,13 @@ async function evaluate(client: CloudWatchClient, check: Check, end: number): Pr
         : Datapoints.reduce((sum, p) => sum + (p.Sum ?? 0), 0);
     if (value < threshold) return true;
     logger.warn({ event: 'STAGING_HEALTH_BREACH', target, metric, value, minutes, threshold });
-  } catch {
-    logger.error({ event: 'STAGING_HEALTH_READ_FAILED', target, metric });
+  } catch (error) {
+    logger.error({
+      event: 'STAGING_HEALTH_READ_FAILED',
+      target,
+      metric,
+      errorCode: failureCode(error),
+    });
   }
   return false;
 }

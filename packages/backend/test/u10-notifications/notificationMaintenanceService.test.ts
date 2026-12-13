@@ -1,3 +1,5 @@
+import { handler } from '../../src/entries/notify';
+import { logger } from '../../src/lib/logger';
 import { FAKE_U10_RETRY_KEY, FAKE_U10_BACKUP_NAME } from '../fixtures/fakeSecrets';
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
@@ -66,6 +68,43 @@ describe('起動と滞留の見守り', () => {
       EndTime: new Date(1000000),
     });
   });
+  it.each([
+    [{ name: 'ThrottlingException' }, 'ThrottlingException'],
+    [{ code: 'ECONNRESET' }, 'ECONNRESET'],
+    [{ name: FAKE_U10_RETRY_KEY, code: FAKE_U10_RETRY_KEY }, 'UNKNOWN'],
+  ])(
+    'キュー監視失敗は安全な原因 %s と内部障害1件だけを記録し再試行できる',
+    async (fields, causeCode) => {
+      vi.stubEnv('NOTIFICATIONS_ENABLED', 'true');
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-31T06:00:42Z'));
+      const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      cw.on(GetMetricStatisticsCommand)
+        .rejectsOnce(Object.assign(new Error(FAKE_U10_RETRY_KEY), fields))
+        .resolves({});
+      cw.on(PutMetricDataCommand).resolves({});
+
+      await expect(handler({ operation: 'watchdog' })).rejects.toThrow('NOTIFY_ENTRY_FAILED');
+      expect(log).toHaveBeenCalledExactlyOnceWith({
+        event: 'NOTIFY_ENTRY_DIAGNOSTIC',
+        operation: 'watchdog',
+        stage: 'watchdog',
+        errorCode: 'WATCHDOG_FAILED',
+        watchdogStage: 'queueAge',
+        causeCode,
+      });
+      await expect(handler({ operation: 'watchdog' })).resolves.toBeUndefined();
+      expect(alert.operationalAlert).toHaveBeenCalledExactlyOnceWith('notify', 'internal');
+      expect(cw.commandCalls(PutMetricDataCommand)).toHaveLength(1);
+    },
+  );
+  it('ヘルスの書き込み失敗を読み取りと区別する', async () => {
+    cw.on(GetMetricStatisticsCommand).resolves({});
+    cw.on(PutMetricDataCommand).rejects(Object.assign(new Error(), { name: 'AbortError' }));
+    await expect(watchdog(Date.parse('2027-01-31T06:00:42Z'))).rejects.toMatchObject({
+      stage: 'putMetricData',
+      causeCode: 'AbortError',
+    });
+  });
   it('予定前は正常値1を出す', async () => {
     cw.on(GetMetricStatisticsCommand).resolves({});
     cw.on(PutMetricDataCommand).resolves({});
@@ -122,8 +161,17 @@ describe('起動と滞留の見守り', () => {
       expect(await watchdog(now)).toBe(Maximum < 25000);
     });
     it('指標の取得失敗を欠測と区別して0を出す', async () => {
-      cw.on(GetMetricStatisticsCommand, { MetricName: 'Throttles' }).rejects(new Error('offline'));
+      const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      cw.on(GetMetricStatisticsCommand, { MetricName: 'Throttles' }).rejects(
+        Object.assign(new Error(FAKE_U10_RETRY_KEY), { name: 'TimeoutError' }),
+      );
       expect(await watchdog(now)).toBe(false);
+      expect(log).toHaveBeenCalledWith({
+        event: 'STAGING_HEALTH_READ_FAILED',
+        target: 'api',
+        metric: 'Throttles',
+        errorCode: 'TimeoutError',
+      });
       expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input.MetricData?.[0]?.Value).toBe(
         0,
       );
@@ -253,8 +301,14 @@ describe('起動と滞留の見守り', () => {
     });
 
     it('SNS送信に失敗してもヘルスを更新し、次回のチェックで再試行する', async () => {
-      vi.mocked(alert.operationalAlert).mockRejectedValueOnce(new Error('SNS unavailable'));
-      await expect(watchdog(now)).rejects.toThrow('WATCHDOG_FAILED');
+      vi.mocked(alert.operationalAlert).mockRejectedValueOnce(
+        new Error('OPERATIONAL_ALERT_FAILED'),
+      );
+      await expect(watchdog(now)).rejects.toMatchObject({
+        message: 'WATCHDOG_FAILED',
+        stage: 'runMissingAlert',
+        causeCode: 'OPERATIONAL_ALERT_FAILED',
+      });
       expect(cw.commandCalls(PutMetricDataCommand)[0]?.args[0].input.MetricData?.[0]?.Value).toBe(
         0,
       );
