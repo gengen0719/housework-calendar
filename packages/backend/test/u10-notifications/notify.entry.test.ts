@@ -88,10 +88,23 @@ describe('通知の入口とキュー応答', () => {
   it('ステージングの追加監視をWatchdogと独立して起動する', async () => {
     const check = vi.spyOn(ops, 'checkStagingHealth').mockResolvedValue();
     const watchdog = vi.spyOn(ops, 'watchdog');
-    await handler({ operation: 'stagingHealth' });
-    expect(check).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+    const scheduledTime = '2027-01-31T06:01:00Z';
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-31T06:02:42Z'));
+    await handler({ operation: 'stagingHealth', scheduledTime });
+    expect(check).toHaveBeenCalledExactlyOnceWith(Date.parse(scheduledTime));
     expect(watchdog).not.toHaveBeenCalled();
   });
+  it.each([undefined, 'invalid'])(
+    '追加監視の予定時刻が不正なら集計しない（%s）',
+    async (scheduledTime) => {
+      const check = vi.spyOn(ops, 'checkStagingHealth');
+      vi.spyOn(logger, 'error').mockImplementation(() => {});
+      await expect(handler({ operation: 'stagingHealth', scheduledTime })).rejects.toThrow(
+        'NOTIFY_ENTRY_FAILED',
+      );
+      expect(check).not.toHaveBeenCalled();
+    },
+  );
   it('月次の完了確認が2日にずれても対象は前月末', async () => {
     const check = vi.spyOn(ops, 'checkCompletion').mockResolvedValue();
     const scheduledTime = '2027-02-01T15:03:00Z';

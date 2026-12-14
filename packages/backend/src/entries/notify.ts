@@ -97,7 +97,10 @@ export async function handler(event: unknown): Promise<SQSBatchResponse | void> 
     }
     if (input.operation === 'stagingHealth' && process.env.ENV === 'staging') {
       operation = stage = 'stagingHealth';
-      await checkStagingHealth(Date.now());
+      const scheduledAt =
+        typeof input.scheduledTime === 'string' ? Date.parse(input.scheduledTime) : NaN;
+      if (!Number.isFinite(scheduledAt)) throw new Error('INVALID_EVENT');
+      await checkStagingHealth(scheduledAt);
       return;
     }
     if (input.operation === 'cleanup') {

@@ -37,7 +37,7 @@ AWS コンソールで対象環境の DynamoDB の Families テーブルを開�
 | 運用 SNS          | NumberOfNotificationsFailed             | 5分合計1件以上         | 購読確認と配信失敗。同じ経路のためメールが届かない場合はコンソールで確認           |
 | 招待              | InvitationInvalidCount                  | 60分合計21件以上       | 期限切れの共有リンク、連続した試行。README の手順を参照                            |
 
-5分の区切りから1分後に起動し、区切りまでの指標を集計します。データ点なしは0件、取得失敗は異常です。CloudWatch の反映遅延で窓外になった事象は拾えません。SNS は ALARM への遷移時に通知します。異常が重なった場合は同じアラームから再通知されないため、復旧まで notify のログを確認します。アプリからの直接通知と重なる場合があります。
+5分の区切りの1分後を起動予定時刻とし、その区切りまでの指標を集計します。実際の起動が遅れても集計窓は予定時刻を基準に固定します。データ点なしは0件、取得失敗は異常です。CloudWatch の反映遅延で窓外になった事象は拾えません。SNS は ALARM への遷移時に通知します。異常が重なった場合は同じアラームから再通知されないため、復旧まで notify のログを確認します。アプリからの直接通知と重なる場合があります。
 
 1. 反映後に CloudFormation で NotifyHealth の更新、CloudWatch でアクションと購読、notify ログで5分ごとの `STAGING_HEALTH_CHECK`（checked が12）を確認します。これは追加判定だけの結果です。購読先での受信は別途確認します。
 2. `STAGING_HEALTH_BREACH` の target・metric・value、`STAGING_HEALTH_READ_FAILED` の対象を確認します。読み取り失敗時はリージョン、関数の権限、CloudWatch API 制限を確認します。記録がなければ Scheduler、notify の Errors、キュー、予定の順に調べます。

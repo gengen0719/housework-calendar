@@ -111,7 +111,12 @@ describe('通知の配備構成', () => {
   it('追加監視はstagingのnotifyから同じスタックの関数とSNSだけを参照する', () => {
     app().hasResourceProperties('AWS::Scheduler::Schedule', {
       ScheduleExpression: 'cron(1/5 * * * ? *)',
-      Target: Match.objectLike({ Input: JSON.stringify({ operation: 'stagingHealth' }) }),
+      Target: Match.objectLike({
+        Input: JSON.stringify({
+          operation: 'stagingHealth',
+          scheduledTime: '<aws.scheduler.scheduled-time>',
+        }),
+      }),
     });
     templates['Housework-production-App']!.resourcePropertiesCountIs(
       'AWS::Scheduler::Schedule',

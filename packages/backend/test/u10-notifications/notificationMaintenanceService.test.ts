@@ -188,11 +188,12 @@ describe('起動と滞留の見守り', () => {
     });
     it('5分ごとの監視は12指標を集計してヘルス値だけを出す', async () => {
       const run = vi.spyOn(repo, 'getRun');
-      const started = Date.parse('2027-01-31T06:01:42Z');
+      const scheduledAt = Date.parse('2027-01-31T06:01:00Z');
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-31T06:02:42Z'));
       cw.on(GetMetricStatisticsCommand, { MetricName: 'Url5xxCount' }).resolves({
         Datapoints: [{ Sum: 1 }],
       });
-      await checkStagingHealth(started);
+      await checkStagingHealth(scheduledAt);
       const requests = cw.commandCalls(GetMetricStatisticsCommand).map(({ args }) => args[0].input);
       expect(requests).toHaveLength(12);
       expect(requests).not.toContainEqual(expect.objectContaining({ Namespace: 'AWS/SQS' }));
@@ -201,7 +202,7 @@ describe('起動と滞留の見守り', () => {
       ).toBe(true);
       expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input).toMatchObject({
         Namespace: 'Housework/staging',
-        MetricData: [{ MetricName: 'NotifyHealth', Value: 0, Timestamp: new Date(started) }],
+        MetricData: [{ MetricName: 'NotifyHealth', Value: 0, Timestamp: new Date(scheduledAt) }],
       });
       expect(run).not.toHaveBeenCalled();
     });

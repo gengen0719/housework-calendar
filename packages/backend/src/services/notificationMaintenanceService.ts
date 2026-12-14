@@ -230,10 +230,10 @@ async function publishNotifyHealth(now: number, healthy: boolean): Promise<void>
   );
 }
 
-export async function checkStagingHealth(now: number): Promise<void> {
-  // Schedulerは5分の区切りの1分後に起動する。
-  const healthy = await stagingHealthy(cw, now - 60_000);
-  await publishNotifyHealth(now, healthy);
+export async function checkStagingHealth(scheduledAt: number): Promise<void> {
+  // 起動が遅れても、予定時刻の1分前で集計窓を閉じる。
+  const healthy = await stagingHealthy(cw, scheduledAt - 60_000);
+  await publishNotifyHealth(scheduledAt, healthy);
 }
 
 export async function watchdog(now: number): Promise<boolean> {

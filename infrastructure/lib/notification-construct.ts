@@ -292,7 +292,11 @@ export class NotificationConstruct extends Construct {
     ];
     if (scheduledCompletionChecks) {
       // 集計窓の終了から1分空けてCloudWatchへの反映を待つ。
-      schedules.push(['StagingHealth', 'cron(1/5 * * * ? *)', { operation: 'stagingHealth' }]);
+      schedules.push([
+        'StagingHealth',
+        'cron(1/5 * * * ? *)',
+        { operation: 'stagingHealth', scheduledTime: '<aws.scheduler.scheduled-time>' },
+      ]);
       for (const [name, time, kind] of [
         ['DailyCompletion', dailyTime, 'dailyReminder'],
         ['MonthlyCompletion', monthlyTime, 'monthlySummary'],
