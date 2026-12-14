@@ -83,12 +83,14 @@ describe('buildAcceptItems', () => {
     expect(tables).not.toContain(CHORE_TYPES_TABLE);
   });
 
-  it('担当は子供・origin・version・updatedAt だけを書く', () => {
+  it('交代元も同じ取引で担当に残し、状態は変えない', () => {
     const expression = upd(items[0])?.UpdateExpression ?? '';
     expect(expression).toBe(
-      'SET #childUserId = :taker, #origin = :swap, #version = #version + :one, #updatedAt = :now',
+      'SET #childUserId = :taker, #origin = :swap, #version = #version + :one, #updatedAt = :now, #swappedOutUserIds = :history',
     );
     expect(expression).not.toContain('#status');
+    expect(upd(items[0])?.ExpressionAttributeValues[':history']).toEqual([childId('taro')]);
+    expect(upd(items[1])?.ExpressionAttributeValues).not.toHaveProperty(':history');
   });
 
   it('担当の条件は未・version・同じ担当・申し出た子供のまま', () => {

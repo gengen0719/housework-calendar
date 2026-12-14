@@ -266,7 +266,11 @@ export function buildCreateDutyItems(duty: DutyRecord) {
     {
       Put: {
         TableName: tables.calendar(),
-        Item: { ...duty, sk: dutySortKey(duty.month, duty.date, duty.choreTypeId) },
+        Item: {
+          swappedOutUserIds: [],
+          ...duty,
+          sk: dutySortKey(duty.month, duty.date, duty.choreTypeId),
+        },
         ConditionExpression: 'attribute_not_exists(#sk)',
         ExpressionAttributeNames: { '#sk': 'sk' },
       },

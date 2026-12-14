@@ -48,6 +48,43 @@ describe('お小遣いの表示の境目', () => {
       />,
     );
   }
+  it('済・×・未記録・代わってもらった回数が分母で、担当なしは達成扱いしない', async () => {
+    show();
+    const bar = await screen.findByRole('progressbar', { name: '太郎のお手伝いの達成率' });
+    expect(bar).toHaveAttribute('aria-valuenow', '80');
+    expect(bar).toHaveAttribute('aria-valuetext', '15回中12回完了（80%）');
+    expect(screen.getByText('15回中12回完了')).toBeVisible();
+    expect(screen.getByText('未記録 1回')).toBeVisible();
+    expect(screen.getByText('やらなかった 1回')).toBeVisible();
+    expect(screen.getByText('代わってもらった 1回')).toBeVisible();
+    expect(screen.getByText('80%')).toBeVisible();
+    expect(screen.getByText('お手伝いの担当はありません')).toBeVisible();
+    expect(screen.getAllByRole('progressbar')).toHaveLength(1);
+    expect(screen.queryByText('すべて達成')).toBeNull();
+  });
+  it('確定済みでも全件完了を見分けられ、加算やボーナス操作は増えない', async () => {
+    const value = view({ confirmed: true });
+    value.allowances[0]!.progress = { done: 12, skipped: 0, todo: 0, swappedOut: 0 };
+    show(value);
+    expect(await screen.findByText('すべて達成')).toBeVisible();
+    expect(screen.getByText('100%')).toBeVisible();
+    expect(screen.getByRole('heading', { name: '太郎 1,400円' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^加算・減額$|ボーナス/ })).toBeNull();
+  });
+  it('未記録がなくても交代が1回あれば全件達成にならない', async () => {
+    const value = view();
+    value.allowances[0]!.progress = { done: 299, skipped: 0, todo: 0, swappedOut: 1 };
+    value.allowances[1]!.progress = { done: 0, skipped: 0, todo: 4, swappedOut: 0 };
+    show(value, 'child');
+    expect(await screen.findByText('代わってもらった 1回')).toBeVisible();
+    expect(screen.getByText('99%')).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: '次郎のお手伝いの達成率' })).toHaveAttribute(
+      'aria-valuenow',
+      '0',
+    );
+    expect(screen.getByText('4回中0回完了')).toBeVisible();
+    expect(screen.queryByText('すべて達成')).toBeNull();
+  });
   it('管理者には自分の目印を付けない', async () => {
     show();
     await screen.findByRole('heading', { level: 1 });

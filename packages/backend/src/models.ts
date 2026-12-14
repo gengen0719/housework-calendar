@@ -51,6 +51,8 @@ export interface AssignmentRecord {
  * recordedAt・recordedBy・unitPrice は U6〜U8 が書く（U5 は読むだけ）。
  */
 export interface DutyRecord {
+  /** 成立した家事交代の元の担当者。手動変更や再募集後も維持。導入前の担当は未設定。 */
+  swappedOutUserIds?: string[];
   adhoc?: boolean;
   dutyId: string;
   familyId: string;
@@ -95,6 +97,8 @@ export interface SwapOfferRecord {
   offererUserId: string;
   dutyVersion: number;
   status: SwapStatus;
+  /** 再募集で上書きされる前に交代が成立した、元の担当者（成立した回数分）。 */
+  previousOffererIds?: string[];
   acceptedByUserId?: string;
   acceptedAt?: string;
   createdAt: string;

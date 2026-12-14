@@ -313,6 +313,14 @@ export interface Allowance {
   total: number;
 }
 
+/** 金額とは別に数える。合計は本人の済・×・未と、ほかの子に代わってもらった回数の和。 */
+export interface AllowanceProgress {
+  done: number;
+  skipped: number;
+  todo: number;
+  swappedOut: number;
+}
+
 /**
  * GET /months/{month}/allowances の応答（画面 S5 用）。
  * 契約の `Allowance[]` を包んだ形で、作り手が承認した例外（docs/contract-changes-u9.md）。
@@ -323,7 +331,7 @@ export interface AllowanceMonthView {
   today: string;
   firstMonth: string;
   lastMonth: string;
-  allowances: Allowance[];
+  allowances: (Allowance & { progress: AllowanceProgress })[];
 }
 
 export const FAMILY_DELETION_CONFIRMATION = '確認しました';

@@ -222,7 +222,7 @@ export async function offerSwap(
       return reject(ctx, 'offer', dutyId, 'ALREADY_OFFERED'); // 5
     }
     const offerId = randomUUID();
-    const outcome = await swapRepository.createOffer(duty, offerId, options.now);
+    const outcome = await swapRepository.createOffer(duty, offerId, options.now, offer);
     if (outcome === 'written') {
       logger.info({
         event: 'SWAP_OFFERED',
@@ -291,6 +291,7 @@ export async function acceptSwap(
           ...duty,
           childUserId: ctx.userId,
           origin: 'swap',
+          swappedOutUserIds: swapRepository.acceptedHistory(duty, offer),
           version: duty.version + 1,
           updatedAt: options.now.toISOString(),
         },
