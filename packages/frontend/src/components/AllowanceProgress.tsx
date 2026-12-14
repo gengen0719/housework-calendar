@@ -3,19 +3,19 @@ import type { AllowanceProgress as Progress } from '@housework/shared';
 import { colors } from '../theme';
 
 export function AllowanceProgress({ name, progress }: { name: string; progress: Progress }) {
-  const { planned, completed, basis } = progress;
-  const label = basis === 'initial' ? '当初の予定' : 'カレンダーの予定';
-  if (!planned) {
+  const { done, skipped, todo, swappedOut } = progress;
+  const total = done + skipped + todo + swappedOut;
+  if (total === 0) {
     return (
       <Typography color="text.secondary" variant="body2" sx={{ mt: 1 }}>
-        {label}はありません
+        お手伝いの担当はありません
       </Typography>
     );
   }
-  const achieved = completed === planned;
+  const achieved = done === total;
   // 端数の丸めで、未達なのに 100% と表示しない。
-  const percent = Math.floor((completed * 100) / planned);
-  const summary = `${planned}回中${completed}回完了`;
+  const percent = Math.floor((done * 100) / total);
+  const summary = `${total}回中${done}回完了`;
   return (
     <Stack spacing={0.75} sx={{ mt: 1.5, fontVariantNumeric: 'tabular-nums' }}>
       <Box
@@ -28,7 +28,7 @@ export function AllowanceProgress({ name, progress }: { name: string; progress: 
         }}
       >
         <Typography variant="body2" color="text.secondary">
-          {label}
+          お手伝いの達成率
         </Typography>
         <Box
           component="span"
@@ -42,7 +42,7 @@ export function AllowanceProgress({ name, progress }: { name: string; progress: 
             borderRadius: 4,
           }}
         >
-          {achieved ? 'すべて達成' : `残り${planned - completed}回`}
+          {achieved ? 'すべて達成' : `未記録 ${todo}回`}
         </Box>
       </Box>
       <Box
@@ -62,7 +62,7 @@ export function AllowanceProgress({ name, progress }: { name: string; progress: 
       </Box>
       <LinearProgress
         variant="determinate"
-        aria-label={`${name}の${label}の達成率`}
+        aria-label={`${name}のお手伝いの達成率`}
         aria-valuetext={`${summary}（${percent}%）`}
         value={percent}
         sx={{
@@ -72,6 +72,22 @@ export function AllowanceProgress({ name, progress }: { name: string; progress: 
           '& .MuiLinearProgress-bar': { borderRadius: 4, bgcolor: colors.statusDone },
         }}
       />
+      {(skipped > 0 || swappedOut > 0) && (
+        <Stack
+          direction="row"
+          useFlexGap
+          sx={{
+            flexWrap: 'wrap',
+            columnGap: 2,
+            color: 'text.secondary',
+            fontSize: '0.9375rem',
+            fontWeight: 'normal',
+          }}
+        >
+          {skipped > 0 && <span>やらなかった {skipped}回</span>}
+          {swappedOut > 0 && <span>代わってもらった {swappedOut}回</span>}
+        </Stack>
+      )}
     </Stack>
   );
 }

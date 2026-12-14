@@ -42,9 +42,10 @@ describe('共有パッケージ: U9 の型（許可した項目と完全に一�
       (Allowance & { progress: AllowanceProgress })[]
     >();
     expectTypeOf<AllowanceProgress>().toEqualTypeOf<{
-      basis: 'initial' | 'calendar';
-      planned: number;
-      completed: number;
+      done: number;
+      skipped: number;
+      todo: number;
+      swappedOut: number;
     }>();
     expectTypeOf<AllowanceMonthView['confirmed']>().toBeBoolean();
     expect(true).toBe(true);

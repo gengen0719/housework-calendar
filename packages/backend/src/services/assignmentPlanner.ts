@@ -1,12 +1,11 @@
 import {
   datesOfMonth,
-  jstDateOf,
   monthOfDate,
   shiftMonth,
   weekdayOf,
   type OverlapItem,
 } from '@housework/shared';
-import type { AssignmentRecord, AssignmentRuleRecord, DutyRecord } from '../models';
+import type { AssignmentRuleRecord, DutyRecord } from '../models';
 
 /**
  * 割り当ての保存の計画を立てる純粋な関数たち（reliability-design.md の「割り当ての保存の全体の流れ」）。
@@ -102,16 +101,6 @@ export function creationRange(month: string, today: string, hasAssignment: boole
   if (month === shiftMonth(thisMonth, 1)) return dates;
   if (month !== thisMonth) return [];
   return dates.filter((date) => (hasAssignment ? date > today : date >= today));
-}
-
-/** 導入前の割り当ても、前月中の保存なら月初の予定を復元できる。 */
-export function initialPlanOf(assignment: AssignmentRecord) {
-  if (assignment.initialPlan) return assignment.initialPlan;
-  const fromDate = `${assignment.month}-01`;
-  if (jstDateOf(new Date(assignment.updatedAt)) < fromDate) {
-    return { fromDate, rules: assignment.rules };
-  }
-  return undefined;
 }
 
 /** 作るべき担当（日付と種類ごとに子供 1 人。重なりがない前提） */

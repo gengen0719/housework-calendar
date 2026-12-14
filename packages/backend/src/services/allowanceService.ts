@@ -12,7 +12,6 @@
 import {
   ALLOWANCE_UNKNOWN_CHILD,
   ALLOWANCE_UNKNOWN_CHORE,
-  datesOfMonth,
   jstDateOf,
   monthOfDate,
   shiftMonth,
@@ -29,7 +28,7 @@ import { mapWithConcurrency } from '../lib/promise';
 import type { FamilyScope, ReadContext } from '../middleware/requireMembership';
 import type { DutyRecord } from '../models';
 import { loadMonth, type MonthItems } from '../repositories/calendarRepository';
-import { desiredDuties, initialPlanOf, type DesiredDuty } from './assignmentPlanner';
+import { getOffer, swappedOutUsers } from '../repositories/swapRepository';
 import * as choreTypeService from './choreTypeService';
 import { findDisplayName, findFamilyChild, loadFamilyAndMembers } from './familyMemberService';
 
@@ -375,37 +374,34 @@ export async function getAllowances(
   return computed.allowances;
 }
 
-/** 臨時や別の日の「済」で未達を埋めない。金額と独立に、予定の本人・日付・種類を突き合わせる。 */
-function withProgress(
+/** 画面だけで数える。引き受けた子には担当の状態、代わってもらった子には交代の成立を数える。 */
+async function withProgress(
   { monthItems, allowances }: Computed,
-  month: string,
-): AllowanceMonthView['allowances'] {
-  const plan = monthItems.assignment && initialPlanOf(monthItems.assignment);
-  const regular = monthItems.duties.filter((duty) => !duty.adhoc);
-  const scheduled = plan
-    ? desiredDuties(
-        datesOfMonth(month).filter((date) => date >= plan.fromDate),
-        plan.rules,
-      )
-    : regular;
-  const key = (duty: DesiredDuty) =>
-    JSON.stringify([duty.childUserId, duty.date, duty.choreTypeId]);
-  const done = new Set(regular.filter((duty) => duty.status === 'done').map(key));
+  familyId: string,
+): Promise<AllowanceMonthView['allowances']> {
   const rows = allowances.map((child) => {
-    const progress: AllowanceProgress = {
-      basis: plan ? 'initial' : 'calendar',
-      planned: 0,
-      completed: 0,
-    };
+    const progress: AllowanceProgress = { done: 0, skipped: 0, todo: 0, swappedOut: 0 };
     return { ...child, progress };
   });
   const counts = new Map(rows.map((row) => [row.childUserId, row.progress]));
-  for (const duty of scheduled) {
+  const swaps: DutyRecord[] = [];
+  for (const duty of monthItems.duties) {
     const progress = counts.get(duty.childUserId);
-    if (!progress) continue;
-    progress.planned++;
-    if (done.has(key(duty))) progress.completed++;
+    if (progress) progress[duty.status]++;
+    if (duty.origin === 'swap') swaps.push(duty);
   }
+  await mapWithConcurrency(
+    swaps,
+    OWNER_LOOKUP_CONCURRENCY,
+    async (duty) => {
+      const offer = await getOffer(familyId, duty.dutyId);
+      for (const id of swappedOutUsers(duty, offer)) {
+        const previous = counts.get(id);
+        if (previous) previous.swappedOut++;
+      }
+    },
+    { stopAfterFailure: true },
+  );
   return rows;
 }
 
@@ -417,6 +413,7 @@ export async function getAllowanceMonthView(
 ): Promise<AllowanceMonthView> {
   const computed = await compute(ctx, month, options);
   const range = deriveRange(computed.familyCreatedAt, options.today);
+  const allowances = await withProgress(computed, ctx.familyId);
   if (options.emitLogs !== false) computed.emit();
   return {
     month,
@@ -424,7 +421,7 @@ export async function getAllowanceMonthView(
     today: options.today,
     firstMonth: range.firstMonth,
     lastMonth: range.lastMonth,
-    allowances: withProgress(computed, month),
+    allowances,
   };
 }
 

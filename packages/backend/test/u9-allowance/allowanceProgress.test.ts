@@ -1,28 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getAllowanceMonthView } from '../../src/services/allowanceService';
-import { saveAssignment } from '../../src/services/calendarService';
-import { assignmentSk, seedAssignment } from '../u5-assignment-calendar/helpers/seed';
+import { getAllowanceMonthView, getAllowances } from '../../src/services/allowanceService';
+import { acceptSwap, offerSwap, withdrawSwap } from '../../src/services/swapService';
+import { CALENDAR_TABLE } from '../u1-skeleton-family/helpers/fakeDynamo';
+import { seedAssignment } from '../u5-assignment-calendar/helpers/seed';
 import { calendarKey, dutySk } from './helpers/seed';
 import {
   CHILDREN,
   CHORES,
-  ctxAdmin,
   ctxChild,
   MONTH,
   setupAllowanceWorld,
   type AllowanceWorld,
+  type ChildKey,
 } from './helpers/allowanceWorld';
 
-const dishes = (weekdays: number[]) => ({
-  childUserId: CHILDREN.taro.userId,
-  choreTypeId: CHORES.dishes.choreTypeId,
-  weekdays,
-});
-async function save(today: string, weekdays: number[]) {
-  const result = await saveAssignment(ctxAdmin(), MONTH, [dishes(weekdays)], undefined, today, {
-    now: new Date(`${today}T05:00:00Z`),
-  });
-  expect(result.ok).toBe(true);
+const options = { now: new Date('2027-01-01T05:00:00Z') };
+async function offer(child: ChildKey, dutyId: string) {
+  const result = await offerSwap(ctxChild(child), dutyId, options);
+  if (!result.ok) throw new Error(result.reason);
+  return result.offerId;
 }
 
 async function read() {
@@ -30,7 +26,7 @@ async function read() {
   return view.allowances;
 }
 
-describe('お小遣い画面の予定達成度', () => {
+describe('お小遣い画面のお手伝い達成度', () => {
   let w: AllowanceWorld;
   beforeEach(() => {
     w = setupAllowanceWorld();
@@ -40,49 +36,61 @@ describe('お小遣い画面の予定達成度', () => {
     vi.restoreAllMocks();
   });
 
-  it('前月の最終予定を維持し、月中の削除や追加、別の子の済では達成にしない', async () => {
-    await save('2026-12-20', [1]);
-    await save('2026-12-31', [5]); // 1月の金曜は1・8・15・22・29日
-    await save('2027-01-09', [1]);
+  it('前月の割り当てにかかわらず、済・×・未・代わってもらった回数を本人ごとに数える', async () => {
+    seedAssignment(w.world.calendar, MONTH, []);
     w.done({ date: '2027-01-01', price: 0 });
-    w.done({ date: '2027-01-08', child: 'hanako' });
-    w.done({ date: '2027-01-11' });
-    w.done({ date: '2027-01-15', chore: 'laundry' });
-    const [taro, hanako] = await read();
-    expect(taro?.progress).toEqual({ basis: 'initial', planned: 5, completed: 1 });
-    expect(taro?.total).toBe(250);
-    expect(hanako?.progress).toEqual({ basis: 'initial', planned: 0, completed: 0 });
-    expect(hanako?.total).toBe(100);
+    w.done({ date: '2027-01-02', price: 120 });
+    w.other('skipped', { date: '2027-01-03' });
+    w.other('todo', { date: '2027-01-04' });
+    w.done({ date: '2026-12-31' });
+    const id = w.other('todo', { date: '2027-01-05' });
+    const offerId = await offer('taro', id);
+    expect((await acceptSwap(ctxChild('hanako'), id, offerId, options)).ok).toBe(true);
+    const [taro, hanako, jiro] = await read();
+    expect(taro?.progress).toEqual({ done: 2, skipped: 1, todo: 1, swappedOut: 1 });
+    expect(taro?.total).toBe(120);
+    expect(hanako?.progress).toEqual({ done: 0, skipped: 0, todo: 1, swappedOut: 0 });
+    expect(jiro?.progress).toEqual({ done: 0, skipped: 0, todo: 0, swappedOut: 0 });
   });
 
-  it('月の途中に初めて作った予定はその日から数え、済を取り消すと達成度も戻る', async () => {
-    await save('2027-01-18', [1]);
-    w.done({ date: '2027-01-18' });
-    w.done({ date: '2027-01-25', price: 120 });
-    expect((await read())[0]?.progress).toEqual({ basis: 'initial', planned: 2, completed: 2 });
-    w.other('todo', { date: '2027-01-25' });
-    expect((await read())[0]?.progress.completed).toBe(1);
-  });
-
-  it('導入前でも前月中に保存した割り当ては、変更後も当初の予定で数える', async () => {
-    seedAssignment(w.world.calendar, MONTH, [dishes([5])]);
-    await save('2027-01-13', [1]);
-    expect((await read())[0]?.progress).toEqual({ basis: 'initial', planned: 5, completed: 0 });
-  });
-
-  it('当初の割り当てが分からない月は未・×を含む通常の担当が分母で、臨時は金額だけに含める', async () => {
+  it('再募集と取り下げで成立済みの交代が消えず、次の交代も成立時だけ加える', async () => {
+    const id = w.other('todo', { date: '2027-01-05' });
+    const first = await offer('taro', id);
+    expect((await read())[0]?.progress.swappedOut).toBe(0);
+    expect((await acceptSwap(ctxChild('hanako'), id, first, options)).ok).toBe(true);
+    const withdrawn = await offer('hanako', id);
+    expect((await withdrawSwap(ctxChild('hanako'), id, withdrawn, options)).ok).toBe(true);
+    const after = await read();
+    expect(after[0]?.progress.swappedOut).toBe(1);
+    expect(after[1]?.progress.swappedOut).toBe(0);
+    const second = await offer('hanako', id);
+    expect((await acceptSwap(ctxChild('jiro'), id, second, options)).ok).toBe(true);
     const calendar = w.world.calendar;
-    seedAssignment(calendar, MONTH, [dishes([1])]);
-    const assignment = calendarKey(assignmentSk(MONTH));
-    calendar.set(assignment, { ...calendar.get(assignment), updatedAt: '2026-12-31T15:00:00Z' });
-    w.done({ date: '2027-01-04' });
-    w.other('todo', { date: '2027-01-11' });
-    w.other('skipped', { date: '2027-01-18' });
-    w.done({ date: '2027-01-05', chore: 'laundry' });
-    const extra = calendarKey(dutySk(MONTH, '2027-01-05', CHORES.laundry.choreTypeId));
-    calendar.set(extra, { ...calendar.get(extra), adhoc: true });
-    const [taro] = await read();
-    expect(taro?.progress).toEqual({ basis: 'calendar', planned: 3, completed: 1 });
-    expect(taro?.total).toBe(250);
+    const slot = calendarKey(dutySk(MONTH, '2027-01-05', CHORES.dishes.choreTypeId));
+    calendar.set(slot, { ...calendar.get(slot), status: 'done', unitPrice: 100 });
+    const rows = await read();
+    expect(rows.map((r) => r.progress.swappedOut)).toEqual([1, 1, 0]);
+    expect(rows.map((r) => r.progress.done)).toEqual([0, 0, 1]);
+    expect(rows.map((r) => r.total)).toEqual([0, 0, 100]);
+  });
+
+  it('臨時も状態で数え、済の取り消しで未記録に戻る', async () => {
+    const date = '2027-01-04';
+    w.done({ date });
+    const slot = calendarKey(dutySk(MONTH, date, CHORES.dishes.choreTypeId));
+    const calendar = w.world.calendar;
+    calendar.set(slot, { ...calendar.get(slot), adhoc: true, origin: 'manual' });
+    expect((await read())[0]?.progress.done).toBe(1);
+    calendar.set(slot, { ...calendar.get(slot), status: 'todo' });
+    expect((await read())[0]?.progress).toEqual({ done: 0, skipped: 0, todo: 1, swappedOut: 0 });
+  });
+
+  it('交代の読み取り失敗で誤った達成率を返さず、通知用の金額計算は交代を読まない', async () => {
+    const id = w.other('todo', { date: '2027-01-05' });
+    const first = await offer('taro', id);
+    await acceptSwap(ctxChild('hanako'), id, first, options);
+    w.world.hooks.failRead(CALENDAR_TABLE, 'Get');
+    expect((await getAllowances(ctxChild(), MONTH))[0]?.childUserId).toBe(CHILDREN.taro.userId);
+    await expect(read()).rejects.toThrow();
   });
 });

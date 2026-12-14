@@ -222,7 +222,7 @@ export async function offerSwap(
       return reject(ctx, 'offer', dutyId, 'ALREADY_OFFERED'); // 5
     }
     const offerId = randomUUID();
-    const outcome = await swapRepository.createOffer(duty, offerId, options.now);
+    const outcome = await swapRepository.createOffer(duty, offerId, options.now, offer);
     if (outcome === 'written') {
       logger.info({
         event: 'SWAP_OFFERED',

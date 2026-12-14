@@ -404,9 +404,10 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
         ].sort(),
       );
       expect(Object.keys(body.allowances[0]!.progress).sort()).toEqual([
-        'basis',
-        'completed',
-        'planned',
+        'done',
+        'skipped',
+        'swappedOut',
+        'todo',
       ]);
       // 管理者・LINE のユーザー ID・家族 ID が含まれない
       expect(viewKeys).not.toContain('familyId');

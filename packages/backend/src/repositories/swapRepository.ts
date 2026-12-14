@@ -64,11 +64,25 @@ function buildDutyCheck(duty: DutyRecord, version: number, childUserId: string) 
   };
 }
 
+/** 現在の担当につながる成立済みの交代だけを、再募集で上書きする前の分も含めて返す。 */
+export function swappedOutUsers(duty: DutyRecord, offer?: SwapOfferRecord): readonly string[] {
+  if (duty.origin !== 'swap' || !offer) return [];
+  const previous = offer.previousOffererIds ?? [];
+  if (offer.status !== 'accepted') return previous;
+  if (offer.acceptedByUserId !== duty.childUserId) return [];
+  return [...previous, offer.offererUserId];
+}
+
 /**
  * 申し出を作る・上書きする（項目 3 つ）。担当そのものは書き換えない。
  * 項目がない、open でない、または dutyVersion が今の担当の version と違う（無効になった古い open）ときだけ書ける。
  */
-export function buildCreateOfferItems(duty: DutyRecord, offerId: string, now: Date) {
+export function buildCreateOfferItems(
+  duty: DutyRecord,
+  offerId: string,
+  now: Date,
+  previous?: SwapOfferRecord,
+) {
   const iso = now.toISOString();
   return [
     {
@@ -77,13 +91,14 @@ export function buildCreateOfferItems(duty: DutyRecord, offerId: string, now: Da
         Key: { familyId: duty.familyId, sk: swapSortKey(duty.dutyId) },
         UpdateExpression:
           'SET #dutyId = :id, #offerId = :offerId, #offererUserId = :offerer, #dutyVersion = :v, ' +
-          '#status = :open, #createdAt = :now, #updatedAt = :now REMOVE #acceptedByUserId, #acceptedAt',
+          '#previousOffererIds = :history, #status = :open, #createdAt = :now, #updatedAt = :now REMOVE #acceptedByUserId, #acceptedAt',
         ConditionExpression: 'attribute_not_exists(#sk) OR #status <> :open OR #dutyVersion <> :v',
         ExpressionAttributeNames: {
           '#sk': 'sk',
           '#dutyId': 'dutyId',
           '#offerId': 'offerId',
           '#offererUserId': 'offererUserId',
+          '#previousOffererIds': 'previousOffererIds',
           '#dutyVersion': 'dutyVersion',
           '#status': 'status',
           '#createdAt': 'createdAt',
@@ -95,6 +110,7 @@ export function buildCreateOfferItems(duty: DutyRecord, offerId: string, now: Da
           ':id': duty.dutyId,
           ':offerId': offerId,
           ':offerer': duty.childUserId,
+          ':history': swappedOutUsers(duty, previous),
           ':v': duty.version,
           ':open': 'open',
           ':now': iso,
@@ -211,8 +227,9 @@ export function createOffer(
   duty: DutyRecord,
   offerId: string,
   now: Date,
+  previous?: SwapOfferRecord,
 ): Promise<'written' | 'conflict'> {
-  return writeTransaction(buildCreateOfferItems(duty, offerId, now));
+  return writeTransaction(buildCreateOfferItems(duty, offerId, now, previous));
 }
 
 /** 引き受ける（取引 1 回）。written か conflict。 */

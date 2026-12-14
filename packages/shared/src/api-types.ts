@@ -313,11 +313,12 @@ export interface Allowance {
   total: number;
 }
 
-/** 当初の割り当てが残っていない月だけ、カレンダーの通常の担当を基準にする。 */
+/** 金額とは別に数える。合計は本人の済・×・未と、ほかの子に代わってもらった回数の和。 */
 export interface AllowanceProgress {
-  basis: 'initial' | 'calendar';
-  planned: number;
-  completed: number;
+  done: number;
+  skipped: number;
+  todo: number;
+  swappedOut: number;
 }
 
 /**
