@@ -1,4 +1,10 @@
-import { jstDateOf, jstTimeOf } from '@housework/shared';
+import {
+  jstDateOf,
+  jstTimeOf,
+  type SelectableDuty,
+  type NotSelectableDuty,
+  type TodayRecordableList,
+} from '@housework/shared';
 import { logger } from '../lib/logger';
 import type { FamilyContext } from '../middleware/requireMembership';
 import type { DutyRecord } from '../models';
@@ -7,30 +13,10 @@ import type { DutyWithState } from '../repositories/calendarRepository';
 import * as choreTypeService from './choreTypeService';
 import { notifyDutyRecorded } from './dutyRecordedHook';
 
+export type { TodayRecordableList };
+
 /** 記録の競合で読み直してやり直す回数（最初の 1 回を含めて 2 回。NFR2.34、reliability-design.md） */
 const MAX_ATTEMPTS = 2;
-
-/** 選べる担当（status=todo）。LINE の選択肢のボタンに使う（dutyId・種類の名前・見せた時点の version） */
-export interface SelectableDuty {
-  dutyId: string;
-  choreTypeId: string;
-  choreName: string;
-  version: number;
-}
-
-/** 選べない担当（done・skipped）。状態の文字を添えて見せるだけ */
-export interface NotSelectableDuty {
-  choreName: string;
-  status: 'done' | 'skipped';
-  /** status=done のときだけ。日本時間の HH:mm */
-  recordedTime?: string;
-}
-
-/** 今日の担当の一覧（LINE の選択肢の元。entities.md の TodayRecordableList） */
-export interface TodayRecordableList {
-  selectable: SelectableDuty[];
-  notSelectable: NotSelectableDuty[];
-}
 
 /**
  * 記録の確かめの結果の印（BR7.4、functional-spec.md の「記録の結果の印と返事の対応」）。
@@ -57,7 +43,7 @@ export interface RecordSuccess {
 export type RecordResult = RecordSuccess | { ok: false; reason: RecordRejection };
 
 export interface RecordDutyOptions {
-  /** LINE だけ true（今日の担当だけ記録できる。BR7.4 の 7.）。画面は月をまたいでよい */
+  /** LINE とタグの完了画面は今日だけ。通常のカレンダーは月をまたいでよい */
   todayOnly: boolean;
   /** 要求の入口で 1 回だけ取った時刻。日本時間の今日と recordedAt の元 */
   now: Date;
@@ -89,22 +75,25 @@ export async function listTodayRecordableDuties(
   const selectable: SelectableDuty[] = [];
   const notSelectable: NotSelectableDuty[] = [];
   for (const duty of mine) {
-    const choreName = nameById.get(duty.choreTypeId) ?? '';
+    const label = {
+      choreName: nameById.get(duty.choreTypeId) ?? '',
+      ...(duty.adhoc ? { adhoc: true } : {}),
+    };
     if (duty.status === 'todo') {
       selectable.push({
         dutyId: duty.dutyId,
         choreTypeId: duty.choreTypeId,
-        choreName,
+        ...label,
         version: duty.version,
       });
     } else if (duty.status === 'done') {
       notSelectable.push({
-        choreName,
+        ...label,
         status: 'done',
         ...(duty.recordedAt ? { recordedTime: jstTimeOf(duty.recordedAt) } : {}),
       });
     } else {
-      notSelectable.push({ choreName, status: 'skipped' });
+      notSelectable.push({ ...label, status: 'skipped' });
     }
   }
   return { selectable, notSelectable };

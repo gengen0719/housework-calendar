@@ -186,6 +186,30 @@ export interface ChangeDutyChildRequest {
   childUserId: string;
 }
 
+/** 選べる担当（status=todo）。LINE と完了画面のボタンに使う（dutyId・種類の名前・見せた時点の version） */
+export interface SelectableDuty {
+  dutyId: string;
+  choreTypeId: string;
+  choreName: string;
+  adhoc?: boolean;
+  version: number;
+}
+
+/** 選べない担当（done・skipped）。状態の文字を添えて見せるだけ */
+export interface NotSelectableDuty {
+  choreName: string;
+  adhoc?: boolean;
+  status: 'done' | 'skipped';
+  /** status=done のときだけ。日本時間の HH:mm */
+  recordedTime?: string;
+}
+
+/** 今日の担当の一覧（LINE と GET /v1/duties/today で共用） */
+export interface TodayRecordableList {
+  selectable: SelectableDuty[];
+  notSelectable: NotSelectableDuty[];
+}
+
 /** POST /v1/duties/:dutyId/record の本文（U6）。見せた時点の担当の version だけを送る */
 export interface RecordDutyRequest {
   version: number;

@@ -1,4 +1,4 @@
-import type { Duty } from '@housework/shared';
+import { jstDateOf, type Duty, type TodayRecordableList } from '@housework/shared';
 import { z } from 'zod';
 import { ApiError } from '../../lib/errors';
 import type { DutyRecord } from '../../models';
@@ -6,7 +6,10 @@ import type { AuthContext } from '../../middleware/requireAuth';
 import { requireMembership, type FamilyContext } from '../../middleware/requireMembership';
 import * as choreTypeService from '../../services/choreTypeService';
 import * as familyMemberService from '../../services/familyMemberService';
-import { recordDuty as recordDutyService } from '../../services/recordingService';
+import {
+  listTodayRecordableDuties,
+  recordDuty as recordDutyService,
+} from '../../services/recordingService';
 import { requireDutyIdParam } from './params';
 
 /**
@@ -19,6 +22,16 @@ export const recordBodySchema = z.object({
 
 export interface RecordDutyContext {
   now: Date;
+  todayOnly: boolean;
+}
+
+/** 完了画面には、本人の今日の担当だけを済・×も含めて返す。 */
+export async function getTodayDuties(auth: AuthContext, now: Date): Promise<TodayRecordableList> {
+  const ctx = requireMembership(auth);
+  if (ctx.role !== 'child') throw new ApiError(403, 'ADMIN_RECORD_GUIDE');
+  const list = await listTodayRecordableDuties(ctx, jstDateOf(now));
+  if (list === 'MONTH_CONFIRMED') throw new ApiError(409, list);
+  return list;
 }
 
 /**
@@ -27,7 +40,7 @@ export interface RecordDutyContext {
  * dutyId の形（小文字 UUID でなければ DynamoDB を読まずに 404）→ 担当の 404（家族の範囲）→
  * 本文を遅延して読む（422）→ 本人の担当か（403）→ 月の確定・「×」・明日以降・version（409・422）→ 書き込み。
  * 本文は担当の 404 のあとで読む（ほかの家族の dutyId には、本文が誤っていても 404。NFR4.60）。
- * 画面は todayOnly: false（月をまたいでよい。AC5.1.8）。
+ * カレンダーだけ月をまたいでよい（AC5.1.8）。完了画面は選択中に日付が変わったら断る。
  */
 export async function recordDuty(
   auth: AuthContext,
@@ -36,6 +49,7 @@ export async function recordDuty(
   context: RecordDutyContext,
 ): Promise<Duty> {
   const ctx = requireMembership(auth);
+  if (context.todayOnly && ctx.role !== 'child') throw new ApiError(403, 'ADMIN_RECORD_GUIDE');
   const dutyId = requireDutyIdParam(dutyIdParam);
   const result = await recordDutyService(
     ctx,
@@ -45,7 +59,7 @@ export async function recordDuty(
       if (!parsed.success) throw new ApiError(422, 'INVALID_REQUEST');
       return parsed.data.version;
     },
-    { todayOnly: false, now: context.now, route: 'api' },
+    { ...context, route: 'api' },
   );
   if (result.ok) return await dutyView(ctx, result.duty);
   switch (result.reason) {
@@ -60,7 +74,8 @@ export async function recordDuty(
       throw new ApiError(409, result.reason);
     case 'FUTURE_DUTY':
       throw new ApiError(422, 'FUTURE_DUTY');
-    // NOT_TODAY_DUTY は画面（todayOnly: false）では起きない
+    case 'NOT_TODAY_DUTY':
+      throw new ApiError(409, 'DUTY_CHANGED');
     default:
       throw new ApiError(500, 'INTERNAL');
   }

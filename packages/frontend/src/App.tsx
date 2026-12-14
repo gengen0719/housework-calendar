@@ -5,6 +5,7 @@ import { useNotificationGroup } from './hooks/useNotificationGroup';
 import { useSession } from './hooks/useSession';
 import { CalendarPage } from './pages/CalendarPage';
 import { ChoreTypesPage } from './pages/ChoreTypesPage';
+import { CompletionPage } from './pages/CompletionPage';
 import { ErrorRetry } from './pages/ErrorRetry';
 import { FamilySettingsPage } from './pages/FamilySettingsPage';
 import { InvitationPage } from './pages/InvitationPage';
@@ -21,6 +22,8 @@ export function App() {
     createFamily,
     authorized,
     invitation,
+    completing,
+    closeCompletion,
     closeInvitation,
     joined,
   } = useSession();
@@ -84,6 +87,9 @@ export function App() {
         }
         const { family } = state.me;
         if (!family) return <SetupPage onCreateFamily={createFamily} />;
+        if (completing && family.role === 'child') {
+          return <CompletionPage authorized={authorized} onCalendar={closeCompletion} />;
+        }
         if (allowanceMonth !== undefined)
           return (
             <Suspense fallback={<Typography role="status">読み込み中…</Typography>}>

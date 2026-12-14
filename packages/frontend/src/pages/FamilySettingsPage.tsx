@@ -23,6 +23,7 @@ import {
 import type { NotificationGroupState } from '../hooks/useNotificationGroup';
 import type { Authorized } from '../hooks/useSession';
 import { formatExpiry } from '../invitation/formatExpiry';
+import { completionUrl } from '../liff/completionLink';
 import { shareText } from '../liff/share';
 import { FamilyDeletion } from '../components/FamilyDeletion';
 import { ErrorRetry } from './ErrorRetry';
@@ -94,6 +95,7 @@ export function FamilySettingsPage({
       <MemberList authorized={authorized} />
       <NotificationGroupSection state={notificationGroup} />
       {isAdmin && <MonthlySummarySection authorized={authorized} />}
+      {isAdmin && <NfcSection />}
       {isAdmin && <InvitationSection familyName={familyName} authorized={authorized} />}
       {isAdmin && (
         <FamilyDeletion
@@ -246,6 +248,63 @@ function MemberList({ authorized }: { authorized: Authorized }) {
   );
 }
 
+function useCopyLink() {
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed'>();
+  async function copy(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyResult('copied');
+    } catch {
+      setCopyResult('failed');
+    }
+  }
+
+  return { copy, copyResult, setCopyResult };
+}
+
+function NfcSection() {
+  const { copy, copyResult } = useCopyLink();
+  const url = completionUrl();
+  return (
+    <Stack spacing={1}>
+      <Typography component="h2" variant="h6">
+        NFCタグ用のURL
+      </Typography>
+      {url ? (
+        <>
+          <Typography variant="body2">
+            どのタグにも同じURLを書き込めます。子供が開くと、今日の担当が全部で1件なら自動で完了し、複数なら選んで記録できます。
+          </Typography>
+          <Typography
+            sx={{
+              wordBreak: 'break-all',
+              userSelect: 'all',
+              bgcolor: 'background.paper',
+              p: 1.5,
+              borderRadius: 2,
+            }}
+          >
+            {url}
+          </Typography>
+          <Button variant="outlined" onClick={() => void copy(url)}>
+            NFCタグ用のURLをコピー
+          </Button>
+          {copyResult === 'copied' && (
+            <Typography role="status">NFCタグ用のURLをコピーしました</Typography>
+          )}
+          {copyResult === 'failed' && (
+            <Typography role="alert" color="error">
+              コピーできませんでした。URLを長押ししてコピーしてください。
+            </Typography>
+          )}
+        </>
+      ) : (
+        <Typography>LIFF IDが設定されていないため、URLを表示できません。</Typography>
+      )}
+    </Stack>
+  );
+}
+
 function InvitationSection({
   familyName,
   authorized,
@@ -258,7 +317,7 @@ function InvitationSection({
   const [creating, setCreating] = useState(false);
   const [retry, setRetry] = useState(false);
   const [failure, setFailure] = useState<Reason | undefined>(undefined);
-  const [copyResult, setCopyResult] = useState<'copied' | 'failed'>();
+  const { copy, copyResult, setCopyResult } = useCopyLink();
   // 作る操作ごとの識別子。通信の失敗で送り直すときは同じ値を使う（BR3.5）
   const keyRef = useRef<string | undefined>(undefined);
 
@@ -302,15 +361,6 @@ function InvitationSection({
       }
     } finally {
       setCreating(false);
-    }
-  }
-
-  async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopyResult('copied');
-    } catch {
-      setCopyResult('failed');
     }
   }
 

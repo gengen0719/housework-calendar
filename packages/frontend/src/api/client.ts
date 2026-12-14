@@ -8,6 +8,8 @@ import type {
   CreateSessionRequest,
   CreateSessionResponse,
   AssignmentView,
+  TodayRecordableList,
+  SelectableDuty,
   RecordDutyRequest,
   RecordDutyResponse,
   ChoreType,
@@ -297,6 +299,17 @@ export function changeDutyChild(token: string, dutyId: string, childUserId: stri
   return request('PATCH', `/v1/duties/${encodeURIComponent(dutyId)}`, {
     token,
     body: { childUserId },
+  });
+}
+
+export function getTodayDuties(token: string): Promise<TodayRecordableList> {
+  return request('GET', '/v1/duties/today', { token });
+}
+
+export function recordTodayDuty(token: string, duty: SelectableDuty): Promise<Duty> {
+  return request('POST', `/v1/duties/today/${encodeURIComponent(duty.dutyId)}/record`, {
+    token,
+    body: { version: duty.version },
   });
 }
 
