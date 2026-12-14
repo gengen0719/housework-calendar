@@ -20,6 +20,14 @@
 
 リージョンは東京（`ap-northeast-1`）です。環境はステージング（`staging`）と本番（`production`）の 2 つで、同じ AWS アカウントの中に別のスタックで置きます。
 
+### ブラウザでのセッショントークンの扱い
+
+`POST /v1/sessions` は LINE の ID トークンを検証し、1 時間有効なアプリ独自の JWT を `Cache-Control: no-store` 付きで返します。画面は JWT を `useRef` に保持し、API 呼び出しの `Authorization: Bearer` ヘッダーで送ります。ページの再読み込みに備えて JWT を `localStorage` などに保存することは避けてください。Web Storage にある値は同一オリジンで実行される JavaScript から読めます。メモリ保持でも、XSS が成立すると認証済みの通信を悪用されるおそれがあります。
+
+LINE の ID トークンは別の認証情報です。現在の LIFF SDK（2.31.2）はこれを LINE アプリ内では `sessionStorage`、外部ブラウザでは `localStorage` に保持します。XSS で有効な ID トークンが漏れると、アプリのセッションを再発行されるおそれがあります。
+
+アプリのセッションをサーバー発行の `HttpOnly; Secure; SameSite` Cookie に移すと、JavaScript による Cookie の値の直接読み取りを防げます。Cookie の自動送信に対する CSRF 対策と、XSS 対策は引き続き必要です。LINE の ID トークンの保存とセッション発行の経路もあわせて見直してください。
+
 ## 最初にやること（作り手が 1 回だけ）
 
 秘密の情報（チャネルシークレット、トークン、鍵）は、リポジトリには絶対に置きません。AWS のパラメータストアにだけ入れます。AWS の操作に使う権限は、手元の AWS CLI のプロファイルを使います。
@@ -52,7 +60,7 @@ CloudFront のドメイン（`xxxx.cloudfront.net`）は、AWS に反映する�
 
 自分で作る必要があるのは、**セッション用の鍵**と **CloudFront の秘密のヘッダーの値**の 2 つだけです。どちらも環境ごと（ステージングと本番）に別の値を作ります。
 
-**GitHub Actions の Secrets には、何も入れません。** AWS の権限は OIDC で一時的に受け取り、秘密の値はパラメータストアから読みます。
+**デプロイ用の GitHub Actions Secrets は不要です。** AWS の権限は OIDC で一時的に受け取り、秘密の値はパラメータストアから読みます。
 
 ### 1. LINE のチャネルを作る
 
@@ -200,6 +208,24 @@ Issuer、Audience、Subject は CDK に定義しています。AWS アカウン�
 
 接続を環境に付けて公開し、新しいタスクで `aws sts get-caller-identity` と `aws cloudformation list-stack-resources --region ap-northeast-1 --stack-name Housework-staging-App` を実行します。必要に応じて接続のエイリアスを `AWS_PROFILE` に指定します。production のスタックに対する同じ操作が拒否されることも確認します。
 
+### Devin から同じ staging ロールを使う
+
+標準の Devin（発行元 `https://app.devin.ai`）では、[Cognition の AWS 設定](https://github.com/CognitionAI/actions/tree/main/setup-aws-oidc)の既定値を使います。信頼ポリシーは `aud` が `sts.amazonaws.com`、`sub` が `org_id:<組織ID>` に完全一致するセッションに限り、上記と同じ読み取り権限を付与します。独自ドメインの Devin Enterprise は発行元が異なるため、この設定の対象外です。
+
+1. Devin の **Settings → General** で Organization ID を確認します。AWS アカウント `160885291636` に `app.devin.ai` の IAM OIDC プロバイダーがすでにある場合は、重複作成を避けるため先に管理方法を確認してください。
+2. GitHub Actions のリポジトリ変数 `STAGING_DEVIN_ORG_ID` に `org_id:` を除いた ID を設定し、`main` から **Deploy staging** を実行します。手元から staging を反映する場合も `-c stagingDevinOrgId=<組織ID>` を渡します。未設定または空で再デプロイすると Devin の信頼設定とプロバイダーが削除され、Codex の接続は維持されます。
+3. Devin の環境 Blueprint の `initialize` に次の設定を追加します。
+
+```yaml
+initialize:
+  - uses: github.com/CognitionAI/actions/setup-aws-oidc@main
+    with:
+      role-arn: 'arn:aws:iam::160885291636:role/housework-calendar-codex-staging-read-only'
+      region: 'ap-northeast-1'
+```
+
+新しい Devin セッションで `aws sts get-caller-identity` を実行し、ロール名を確認します。上記の Codex と同じ手順で staging を参照でき、production が拒否されることを確認します。
+
 ## 画面のビルド
 
 `VITE_LIFF_ID`（必須）と `VITE_LINE_OA_ID`（任意）は、公開してよい値です。CI では GitHub の変数から入れます。
@@ -286,6 +312,22 @@ git config --local core.hooksPath .githooks
 
 GitHub 側でマージを強制的に止めるには、`main` の保護ルールで CI の `check` ジョブを必須ステータスチェックに指定します。
 
+## SonarCloud の設定
+
+SonarCloud（sonarcloud.io）でこの GitHub リポジトリをインポートし、PR に解析結果を表示できるように連携します。プロジェクトの **Automatic Analysis** が有効なら無効にして、GitHub Actions による解析に切り替えます。
+
+GitHub の **Settings → Secrets and variables → Actions** に以下を登録します。
+
+| 種別                | 名前                 | 値                                           |
+| ------------------- | -------------------- | -------------------------------------------- |
+| Repository variable | `SONAR_ORGANIZATION` | SonarCloud の Organization Key               |
+| Repository variable | `SONAR_PROJECT_KEY`  | SonarCloud の Project Key                    |
+| Repository secret   | `SONAR_TOKEN`        | 対象プロジェクトの解析実行権限を持つトークン |
+
+- `main` を対象とする同一リポジトリの PR を作成・再オープン・更新すると、SonarCloud が差分の指摘と Quality Gate を GitHub の PR に表示します。フォークと Dependabot の PR は SonarCloud の対象外で、通常の CI が実行されます。
+- SonarCloud のジョブは、PR では作業ブランチの最新コミット、`main` への push ではそのコミットを対象に全テストを実行します。通常の CI とは別の環境で実行するため、同じジョブで `coverage/lcov.info` を生成し、行ごとの実行回数（`DA:`）が記録されていることを確認してから解析に渡します。
+- PR の Quality Gate は変更したコードのカバレッジを判定します。通常の CI に表示される全体の行カバレッジとは集計範囲が異なります。初回は GitHub の **Actions → SonarCloud → Run workflow** で `main` を選ぶと、次のマージを待たずに基準となる解析を登録できます。
+
 ## 反映の流れ
 
 変更作業では GitHub に PR を作成し、最新コミットの必須 CI がすべて成功し、レビュー指摘がすべて解消されるまで修正と確認を繰り返します。コミットから完了報告までの手順は [AGENTS.md の変更作業の完了条件](AGENTS.md#変更作業の完了条件) を参照してください。
@@ -317,7 +359,9 @@ GitHub 側でマージを強制的に止めるには、`main` の保護ルール
 
 有効でないときや使えない端末では、画面が LINE のシェアの URL を開く形に切り替わります。
 
-### 使えない招待の数を週に 1 回見る（U10 でアラームを足すまで）
+### 使えない招待の数を確認する
+
+ステージングでは通知有効時に、直近 1 時間で 20 回を超えると CloudWatch の NotifyHealth が異常になります。ほかの監視項目と調査方法は [ステージングの CloudWatch 監視](docs/notification-runbook.md#ステージングの-cloudwatch-監視) を参照してください。本番と通知停止中は週に 1 回、次の手順で確認します。
 
 使えない招待のリンクを開こうとした回数は、CloudWatch のメトリクス `InvitationInvalidCount`（名前空間 `Housework/staging`、`Housework/production`）に出ます。週に 1 回、AWS コンソールの CloudWatch の「メトリクス」で、期間を 1 週間にして合計を見ます。ふだんは 0 に近い数です。1 時間に 20 回を超える日があれば、リンクの当てずっぽうを疑って、次の手順で止めることを考えます。データのない時間は 0 として数えます。
 

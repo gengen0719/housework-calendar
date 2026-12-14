@@ -22,6 +22,7 @@ describe('familyMemberService', () => {
   let world: ReturnType<typeof setupWorld>;
   beforeEach(() => {
     world = setupWorld();
+    world.families.set('fam-1', { familyId: 'fam-1' });
   });
 
   it('registerUser: 初めての人は友だちとして記録し、表示名もこのとき記録する', async () => {
@@ -87,7 +88,11 @@ describe('familyMemberService', () => {
     world.users.set(taro.userId, { ...taro });
     await familyMemberService.getUserStatus('user-taro');
     const gets = world.mock.commandCalls(GetCommand);
-    expect(gets).toHaveLength(1);
+    expect(gets).toHaveLength(2);
+    expect(gets[1]?.args[0].input).toMatchObject({
+      ConsistentRead: true,
+      Key: { familyId: 'fam-1' },
+    });
     expect(gets[0]?.args[0].input.ConsistentRead).toBe(true);
   });
 

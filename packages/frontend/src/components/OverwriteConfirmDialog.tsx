@@ -1,4 +1,4 @@
-import { Button, Stack, Typography } from '@mui/material';
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack } from '@mui/material';
 import { OVERWRITE_CONFIRM_HEADING, overwriteChangeMessage } from '@housework/shared';
 import type { OverwriteChange } from '@housework/shared';
 
@@ -26,34 +26,34 @@ export function OverwriteConfirmDialog({
   onCancel,
 }: Props) {
   return (
-    <Stack
-      component="section"
+    <Dialog
+      open
+      fullWidth
       role="alertdialog"
       aria-labelledby="overwrite-heading"
-      spacing={1.5}
       data-testid="overwrite-dialog"
-      sx={{ p: 2, border: '2px solid', borderColor: 'text.secondary', bgcolor: 'background.paper' }}
+      onClose={onCancel}
     >
-      <Typography component="h3" variant="h6" id="overwrite-heading">
-        {OVERWRITE_CONFIRM_HEADING}
-      </Typography>
-      <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
-        {changes.map((change) => (
-          <li
-            key={`${change.date}-${change.choreTypeId}`}
-            data-testid="overwrite-change"
-            style={{ overflowWrap: 'anywhere' }}
-          >
-            {overwriteChangeMessage(
-              change.date,
-              choreName(change.choreTypeId),
-              childName(change.fromChildUserId),
-              change.toChildUserId === null ? 'なし' : childName(change.toChildUserId),
-            )}
-          </li>
-        ))}
-      </Stack>
-      <Stack direction="row" spacing={1}>
+      <DialogTitle id="overwrite-heading">{OVERWRITE_CONFIRM_HEADING}</DialogTitle>
+      <DialogContent dividers>
+        <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 3 }}>
+          {changes.map((change) => (
+            <li
+              key={`${change.date}-${change.choreTypeId}`}
+              data-testid="overwrite-change"
+              style={{ overflowWrap: 'anywhere' }}
+            >
+              {overwriteChangeMessage(
+                change.date,
+                choreName(change.choreTypeId),
+                childName(change.fromChildUserId),
+                change.toChildUserId === null ? 'なし' : childName(change.toChildUserId),
+              )}
+            </li>
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
         <Button
           variant="contained"
           disabled={busy}
@@ -62,10 +62,15 @@ export function OverwriteConfirmDialog({
         >
           この内容で保存する
         </Button>
-        <Button variant="outlined" onClick={onCancel} data-testid="overwrite-cancel-button">
+        <Button
+          variant="outlined"
+          autoFocus
+          onClick={onCancel}
+          data-testid="overwrite-cancel-button"
+        >
           やめる
         </Button>
-      </Stack>
-    </Stack>
+      </DialogActions>
+    </Dialog>
   );
 }

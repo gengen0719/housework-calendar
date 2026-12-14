@@ -24,12 +24,15 @@ import type { NotificationGroupState } from '../hooks/useNotificationGroup';
 import type { Authorized } from '../hooks/useSession';
 import { formatExpiry } from '../invitation/formatExpiry';
 import { shareText } from '../liff/share';
+import { FamilyDeletion } from '../components/FamilyDeletion';
 import { ErrorRetry } from './ErrorRetry';
 
 /** 役割は色だけでなく文字で出す（NFR9.2） */
 const ROLE_LABELS: Record<Role, string> = { admin: '管理者', child: '子供' };
 
 interface Props {
+  familyId: string;
+  onDeleted: () => void;
   familyName: string;
   role: Role;
   authorized: Authorized;
@@ -49,6 +52,8 @@ function isRetryable(e: unknown): boolean {
 
 /** F1〜F4: メンバーの一覧と、管理者だけの招待用のリンク。 */
 export function FamilySettingsPage({
+  familyId,
+  onDeleted,
   familyName,
   role,
   authorized,
@@ -63,37 +68,42 @@ export function FamilySettingsPage({
       <Typography component="h1" variant="h5">
         家族の設定
       </Typography>
+      <Button variant="text" onClick={onBack} data-testid="back-button">
+        カレンダーへ戻る
+      </Button>
+      <Stack spacing={1}>
+        {onOpenChoreTypes && (
+          <Button
+            variant="contained"
+            onClick={onOpenChoreTypes}
+            data-testid="open-chore-types-button"
+          >
+            お手伝いの種類
+          </Button>
+        )}
+        {isAdmin && onOpenAdhocChoreTypes && (
+          <Button
+            variant="outlined"
+            onClick={onOpenAdhocChoreTypes}
+            data-testid="open-adhoc-chore-types-button"
+          >
+            臨時のお手伝いの種類
+          </Button>
+        )}
+      </Stack>
       <MemberList authorized={authorized} />
       <NotificationGroupSection state={notificationGroup} />
       {isAdmin && <MonthlySummarySection authorized={authorized} />}
       {isAdmin && <InvitationSection familyName={familyName} authorized={authorized} />}
-      {isAdmin && onOpenAdhocChoreTypes && (
-        <Button
-          variant="contained"
-          onClick={onOpenAdhocChoreTypes}
-          data-testid="open-adhoc-chore-types-button"
-        >
-          臨時のお手伝いの種類
-        </Button>
+      {isAdmin && (
+        <FamilyDeletion
+          key={familyId}
+          familyId={familyId}
+          familyName={familyName}
+          authorized={authorized}
+          onDeleted={onDeleted}
+        />
       )}
-      {onOpenChoreTypes && (
-        <Button
-          variant="contained"
-          onClick={onOpenChoreTypes}
-          sx={{ alignSelf: 'flex-start' }}
-          data-testid="open-chore-types-button"
-        >
-          お手伝いの種類
-        </Button>
-      )}
-      <Button
-        variant="outlined"
-        onClick={onBack}
-        sx={{ alignSelf: 'flex-start' }}
-        data-testid="back-button"
-      >
-        カレンダーへ戻る
-      </Button>
     </Stack>
   );
 }
@@ -221,7 +231,12 @@ function MemberList({ authorized }: { authorized: Authorized }) {
             sx={{ justifyContent: 'space-between', gap: 2 }}
           >
             <span>{member.displayName}</span>
-            <Typography component="span" color="text.secondary" data-testid="member-role">
+            <Typography
+              component="span"
+              color="text.secondary"
+              sx={{ flexShrink: 0 }}
+              data-testid="member-role"
+            >
               {ROLE_LABELS[member.role]}
             </Typography>
           </ListItem>
@@ -243,7 +258,7 @@ function InvitationSection({
   const [creating, setCreating] = useState(false);
   const [retry, setRetry] = useState(false);
   const [failure, setFailure] = useState<Reason | undefined>(undefined);
-  const [copied, setCopied] = useState(false);
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed'>();
   // 作る操作ごとの識別子。通信の失敗で送り直すときは同じ値を使う（BR3.5）
   const keyRef = useRef<string | undefined>(undefined);
 
@@ -276,7 +291,7 @@ function InvitationSection({
     try {
       const created = await authorized((token) => createInvitation(token, key));
       keyRef.current = undefined;
-      setCopied(false);
+      setCopyResult(undefined);
       setCurrent({ kind: 'ready', value: created });
     } catch (e) {
       if (isRetryable(e)) {
@@ -293,9 +308,9 @@ function InvitationSection({
   async function copy(url: string) {
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
+      setCopyResult('copied');
     } catch {
-      setCopied(false);
+      setCopyResult('failed');
     }
   }
 
@@ -310,7 +325,10 @@ function InvitationSection({
       </Typography>
       {invitation && (
         <>
-          <Typography data-testid="invitation-url" sx={{ wordBreak: 'break-all' }}>
+          <Typography
+            data-testid="invitation-url"
+            sx={{ wordBreak: 'break-all', userSelect: 'all' }}
+          >
             {invitation.url}
           </Typography>
           <Typography data-testid="invitation-expiry">
@@ -340,7 +358,12 @@ function InvitationSection({
               リンクをコピー
             </Button>
           </Stack>
-          {copied && (
+          {copyResult === 'failed' && (
+            <Typography color="error" role="alert">
+              コピーできませんでした。リンクを長押ししてコピーしてください。
+            </Typography>
+          )}
+          {copyResult === 'copied' && (
             <Typography role="status" data-testid="copied-message">
               コピーしました
             </Typography>
@@ -379,7 +402,9 @@ function InvitationSection({
         (invitation ? (
           <Button
             variant="outlined"
+            disabled={creating}
             onClick={() => setConfirming(true)}
+            fullWidth
             data-testid="regenerate-button"
           >
             招待用のリンクを作り直す
@@ -389,6 +414,7 @@ function InvitationSection({
             variant="contained"
             disabled={creating}
             onClick={() => void create()}
+            fullWidth
             data-testid="create-invitation-button"
           >
             招待用のリンクを作る

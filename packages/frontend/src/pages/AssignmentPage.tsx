@@ -146,6 +146,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
   }
 
   async function copyLastMonth() {
+    setBusy(true);
     setCopyResult(undefined);
     setError(undefined);
     try {
@@ -162,6 +163,8 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
       if (usable.length < last.rules.length) setCopyResult(COPY_LAST_MONTH_SKIPPED_INACTIVE);
     } catch (e) {
       setError(getMessage(e instanceof ApiFailure ? e.reason : 'INTERNAL'));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -232,7 +235,12 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
     return (
       <Stack spacing={2} data-testid="assignment-page">
         <ErrorRetry onRetry={() => setReloadCount((n) => n + 1)} />
-        <Button variant="outlined" onClick={onCancel} data-testid="assignment-cancel-button">
+        <Button
+          variant="outlined"
+          disabled={busy}
+          onClick={onCancel}
+          data-testid="assignment-cancel-button"
+        >
           戻る
         </Button>
       </Stack>
@@ -241,10 +249,10 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
 
   return (
     <Stack spacing={2} data-testid="assignment-page">
-      <Typography component="h2" variant="h6">
+      <Typography component="h1" variant="h6" sx={{ fontWeight: 'bold' }}>
         {monthHeading(month)}の割り当て
       </Typography>
-      <Stack direction="row" spacing={1}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <Button
           variant="outlined"
           disabled={busy}
@@ -253,7 +261,12 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
         >
           {COPY_LAST_MONTH_LABEL}
         </Button>
-        <Button variant="outlined" onClick={onCancel} data-testid="assignment-cancel-button">
+        <Button
+          variant="outlined"
+          disabled={busy}
+          onClick={onCancel}
+          data-testid="assignment-cancel-button"
+        >
           戻る
         </Button>
       </Stack>
@@ -262,13 +275,24 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
           {copyResult}
         </Alert>
       )}
+      {sections.length === 0 && (
+        <Typography role="status">家族の設定でお手伝いの種類を登録してください</Typography>
+      )}
+      {calendar.children.length === 0 && (
+        <Typography role="status">家族の設定から子供を招待してください</Typography>
+      )}
       {sections.map((type) => (
         <Stack
           component="section"
           key={type.choreTypeId}
           spacing={1}
           data-testid="chore-section"
-          sx={{ p: 1.5, border: '1px solid', borderColor: 'text.secondary' }}
+          sx={{
+            p: 1.5,
+            borderRadius: 2,
+            bgcolor: 'background.paper',
+            containerType: 'inline-size',
+          }}
         >
           <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 'bold' }}>
             <span data-testid="chore-section-name">{type.name}</span>
@@ -289,6 +313,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
               <Stack key={row.key} spacing={1} data-testid="rule-row">
                 <TextField
                   select
+                  disabled={busy}
                   label="子供"
                   value={row.childUserId}
                   onChange={(e) => updateRow(row.key, { childUserId: e.target.value })}
@@ -306,29 +331,34 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
                   ))}
                 </TextField>
                 <Stack
-                  direction="row"
-                  sx={{ flexWrap: 'wrap', gap: 0.5 }}
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gap: 0.5,
+                    '@container (min-width: 332px)': { gridTemplateColumns: 'repeat(7, 1fr)' },
+                    '& label': {
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 0.5,
+                      minWidth: 44,
+                      minHeight: 44,
+                      cursor: 'pointer',
+                    },
+                    '& input': { width: 20, height: 20, m: 0, accentColor: 'primary.main' },
+                  }}
                   role="group"
                   aria-label="曜日"
                 >
                   {WEEKDAY_ORDER.map((weekday) => (
-                    <label
-                      key={weekday}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 4,
-                        minWidth: 44,
-                        minHeight: 44,
-                      }}
-                    >
+                    <label key={weekday}>
                       <input
                         type="checkbox"
                         checked={row.weekdays.includes(weekday)}
                         onChange={() => toggleWeekday(row, weekday)}
                         data-testid={`weekday-${weekday}`}
-                        style={{ width: 20, height: 20 }}
+                        disabled={busy}
                       />
                       {WEEKDAY_NAMES[weekday]}
                     </label>
@@ -338,6 +368,8 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
                   variant="outlined"
                   onClick={() => setRows((current) => current.filter((r) => r.key !== row.key))}
                   sx={{ alignSelf: 'flex-start' }}
+                  disabled={busy}
+                  color="error"
                   data-testid="remove-row-button"
                 >
                   この行を消す
@@ -353,6 +385,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
               ])
             }
             sx={{ alignSelf: 'flex-start' }}
+            disabled={busy || calendar.children.length === 0}
             data-testid="add-row-button"
           >
             子供を足す
@@ -393,7 +426,6 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
         variant="contained"
         disabled={busy || pending !== undefined}
         onClick={save}
-        sx={{ alignSelf: 'flex-start' }}
         data-testid="save-assignment-button"
       >
         保存

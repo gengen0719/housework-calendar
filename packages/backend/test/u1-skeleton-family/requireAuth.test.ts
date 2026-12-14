@@ -39,6 +39,7 @@ const bearer = (userId = 'user-1', now = NOW) => ({
 
 beforeEach(() => {
   world = setupWorld();
+  world.families.set('fam-1', { familyId: 'fam-1' });
 });
 
 describe('requireAuth', () => {

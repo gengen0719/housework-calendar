@@ -52,6 +52,7 @@ export function buildPutItem(
   input: Pick<RequestRecord, 'userId' | 'idempotencyKey' | 'operation' | 'result'> &
     Partial<Pick<RequestRecord, 'target'>>,
   now: Date = new Date(),
+  familyId?: string,
 ) {
   const record: RequestRecord = {
     ...input,
@@ -60,7 +61,7 @@ export function buildPutItem(
   return {
     Put: {
       TableName: tables.requestRecords(),
-      Item: record,
+      Item: familyId ? { ...record, familyId } : record,
       // 期限が過ぎたのに TTL がまだ消していない記録は、find が「ない」と扱うので、ここでも上書きできるようにする
       ConditionExpression: REQUEST_RECORD_PUT_CONDITION,
       ExpressionAttributeValues: { ':now': toEpochSeconds(now) },

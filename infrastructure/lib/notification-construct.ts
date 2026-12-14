@@ -34,6 +34,7 @@ function completionCron(time: string, monthly = false): string {
 }
 
 interface Props extends AppStackProps {
+  familyDeletionDlq: sqs.IQueue;
   api: nodejs.NodejsFunction;
   line: nodejs.NodejsFunction;
 }
@@ -125,6 +126,11 @@ export class NotificationConstruct extends Construct {
         bundleAwsSDK: true,
       },
     });
+    if (env === 'staging') {
+      this.notify.addEnvironment('MONITOR_API_FUNCTION', props.api.functionName);
+      this.notify.addEnvironment('MONITOR_LINE_FUNCTION', props.line.functionName);
+      this.notify.addEnvironment('MONITOR_ALERT_TOPIC', topic.topicName);
+    }
     this.notify.addEventSource(
       new sources.SqsEventSource(queue, {
         batchSize: 1,
@@ -175,20 +181,12 @@ export class NotificationConstruct extends Construct {
       ],
     );
     // ListBackupsとGetMetricStatisticsは資源指定をサポートしない。自リージョンに制限し、コードは表名・ARNとキュー名を固定する。
-    policy(
-      [
-        'dynamodb:ListBackups',
-        ...(!scheduledCompletionChecks ? ['cloudwatch:GetMetricStatistics'] : []),
-      ],
-      ['*'],
-      {
-        StringEquals: { 'aws:RequestedRegion': stack.region },
-      },
-    );
-    if (!scheduledCompletionChecks)
-      policy(['cloudwatch:PutMetricData'], ['*'], {
-        StringEquals: { 'cloudwatch:namespace': `Housework/${env}` },
-      });
+    policy(['dynamodb:ListBackups', 'cloudwatch:GetMetricStatistics'], ['*'], {
+      StringEquals: { 'aws:RequestedRegion': stack.region },
+    });
+    policy(['cloudwatch:PutMetricData'], ['*'], {
+      StringEquals: { 'cloudwatch:namespace': `Housework/${env}` },
+    });
     const parameterArn = (name: string) =>
       stack.formatArn({
         service: 'ssm',
@@ -293,6 +291,8 @@ export class NotificationConstruct extends Construct {
       ['Backup', 'cron(0 3 * * ? *)', { operation: 'backup' }],
     ];
     if (scheduledCompletionChecks) {
+      // 集計窓の終了から1分空けてCloudWatchへの反映を待つ。
+      schedules.push(['StagingHealth', 'cron(1/5 * * * ? *)', { operation: 'stagingHealth' }]);
       for (const [name, time, kind] of [
         ['DailyCompletion', dailyTime, 'dailyReminder'],
         ['MonthlyCompletion', monthlyTime, 'monthlySummary'],
@@ -334,6 +334,10 @@ export class NotificationConstruct extends Construct {
       const a = new cw.Alarm(this, name, {
         metric,
         threshold,
+        alarmDescription:
+          env === 'staging' && name === 'NotifyHealth'
+            ? 'Check notify logs for STAGING_HEALTH_BREACH or STAGING_HEALTH_READ_FAILED. See docs/notification-runbook.md'
+            : undefined,
         evaluationPeriods: 1,
         datapointsToAlarm: 1,
         treatMissingData: missing,
@@ -366,21 +370,32 @@ export class NotificationConstruct extends Construct {
         cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         enabled,
       );
-    } else {
+    }
+    alarm(
+      'NotifyHealth',
+      new cw.Metric({
+        namespace: `Housework/${env}`,
+        metricName: 'NotifyHealth',
+        period: Duration.minutes(5),
+        statistic: 'Minimum',
+      }),
+      1,
+      cw.TreatMissingData.BREACHING,
+      cw.ComparisonOperator.LESS_THAN_THRESHOLD,
+      enabled,
+    );
+    if (props.notificationEmail)
       alarm(
-        'NotifyHealth',
-        new cw.Metric({
-          namespace: `Housework/${env}`,
-          metricName: 'NotifyHealth',
-          period: Duration.minutes(5),
-          statistic: 'Minimum',
+        'FamilyDeletionDeadLetters',
+        props.familyDeletionDlq.metricApproximateNumberOfMessagesVisible({
+          period: Duration.minutes(1),
+          statistic: 'Maximum',
         }),
         1,
-        cw.TreatMissingData.BREACHING,
-        cw.ComparisonOperator.LESS_THAN_THRESHOLD,
-        enabled,
+        cw.TreatMissingData.NOT_BREACHING,
+        cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        true,
       );
-    }
     alarm(
       'DeadLetters',
       dlq.metricApproximateNumberOfMessagesVisible({

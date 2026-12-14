@@ -10,18 +10,43 @@ export function addCodexStagingReadOnly(
   distribution: cloudfront.IDistribution,
   securityHeaders: cloudfront.IResponseHeadersPolicy,
   spaRewrite: cloudfront.IFunction,
+  devinOrgId?: string,
 ): void {
-  const issuerHost = 'auth.openai.com';
   const audience = 'sts.amazonaws.com';
-  const subject = 'oai:v1:oic:oic_6b05140f427c81a3af5fe5fd6c8c2a1d';
   const targetAccount = new CfnCondition(stack, 'CodexStagingTargetAccount', {
     expression: Fn.conditionEquals(Aws.ACCOUNT_ID, '160885291636'),
   });
-  const provider = new iam.CfnOIDCProvider(stack, 'CodexOidcProvider', {
-    url: `https://${issuerHost}`,
-    clientIdList: [audience],
-  });
-  provider.cfnOptions.condition = targetAccount;
+  function trustProvider(id: string, issuerHost: string, subject: string) {
+    const provider = new iam.CfnOIDCProvider(stack, id, {
+      url: `https://${issuerHost}`,
+      clientIdList: [audience],
+    });
+    provider.cfnOptions.condition = targetAccount;
+    return {
+      Effect: 'Allow',
+      Principal: { Federated: provider.attrArn },
+      Action: 'sts:AssumeRoleWithWebIdentity',
+      Condition: {
+        StringEquals: {
+          [`${issuerHost}:aud`]: audience,
+          [`${issuerHost}:sub`]: subject,
+        },
+      },
+    };
+  }
+
+  const trustStatements = [
+    trustProvider(
+      'CodexOidcProvider',
+      'auth.openai.com',
+      'oai:v1:oic:oic_6b05140f427c81a3af5fe5fd6c8c2a1d',
+    ),
+  ];
+  if (devinOrgId !== undefined) {
+    trustStatements.push(
+      trustProvider('DevinOidcProvider', 'app.devin.ai', `org_id:${devinOrgId}`),
+    );
+  }
 
   const regionalArn = (
     service: string,
@@ -168,19 +193,7 @@ export function addCodexStagingReadOnly(
     maxSessionDuration: 3600,
     assumeRolePolicyDocument: {
       Version: '2012-10-17',
-      Statement: [
-        {
-          Effect: 'Allow',
-          Principal: { Federated: provider.attrArn },
-          Action: 'sts:AssumeRoleWithWebIdentity',
-          Condition: {
-            StringEquals: {
-              [`${issuerHost}:aud`]: audience,
-              [`${issuerHost}:sub`]: subject,
-            },
-          },
-        },
-      ],
+      Statement: trustStatements,
     },
     policies: [
       {

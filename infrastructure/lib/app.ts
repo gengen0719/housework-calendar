@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { App } from 'aws-cdk-lib';
+import { App, Tags } from 'aws-cdk-lib';
 import { AccountStack } from './account-stack.js';
 import { AppStack } from './app-stack.js';
 import { DataStack } from './data-stack.js';
@@ -34,6 +34,7 @@ function optionalContextString(app: App, key: string): string | undefined {
 export function buildApp(app: App = new App()): App {
   const account = process.env.CDK_DEFAULT_ACCOUNT;
   const env = { account, region: REGION };
+  Tags.of(app).add('application', 'gengen0719:housework-calendar');
 
   const originVerifySecret = requireContext(app, 'originVerifySecret');
   const frontendDistPath: string =
@@ -42,6 +43,11 @@ export function buildApp(app: App = new App()): App {
     throw new Error(
       `画面のビルド結果がありません: ${frontendDistPath}（先に packages/frontend をビルドしてください）`,
     );
+  }
+
+  const devinOrgId = optionalContextString(app, 'stagingDevinOrgId');
+  if (devinOrgId !== undefined && !/^[a-zA-Z0-9_-]+$/.test(devinOrgId)) {
+    throw new Error('stagingDevinOrgId には Devin の組織 ID だけを指定してください');
   }
 
   const rawConcurrency: unknown = app.node.tryGetContext('reservedConcurrency');
@@ -65,7 +71,7 @@ export function buildApp(app: App = new App()): App {
     typeof githubRepo === 'string' &&
     typeof budgetEmail === 'string'
   ) {
-    new AccountStack(app, 'Housework-Account', {
+    const accountStack = new AccountStack(app, 'Housework-Account', {
       env,
       githubOwner,
       githubRepo,
@@ -73,13 +79,16 @@ export function buildApp(app: App = new App()): App {
       githubRepoId,
       budgetEmail,
     });
+    Tags.of(accountStack).add('environment', 'production');
+    Tags.of(accountStack.stagingRole).add('environment', 'develop');
   }
 
   for (const envName of ENV_NAMES) {
     const data = new DataStack(app, `Housework-${envName}-Data`, { env, envName });
-    new AppStack(app, `Housework-${envName}-App`, {
+    const application = new AppStack(app, `Housework-${envName}-App`, {
       env,
       envName,
+      devinOrgId: envName === 'staging' ? devinOrgId : undefined,
       users: data.users,
       families: data.families,
       processedLineEvents: data.processedLineEvents,
@@ -112,6 +121,9 @@ export function buildApp(app: App = new App()): App {
       frontendDistPath,
       reservedConcurrency,
     });
+    const environment = envName === 'staging' ? 'develop' : envName;
+    Tags.of(data).add('environment', environment);
+    Tags.of(application).add('environment', environment);
   }
 
   return app;

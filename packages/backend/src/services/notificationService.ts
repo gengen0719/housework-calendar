@@ -91,6 +91,7 @@ export async function dispatchFamily(
     }
     if (!record) {
       const destination = await family.getNotificationGroup(ctx, job.kind);
+      if (!destination.ok && destination.reason === 'FAMILY_DELETED') return { outcome: 'skipped' };
       const prepared = destination.ok
         ? await prepareContent(ctx, job.kind, job.targetDate)
         : {

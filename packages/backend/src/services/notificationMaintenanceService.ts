@@ -17,6 +17,7 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { jstDateOf, type NotificationTrigger } from '@housework/shared';
 import { docClient } from '../lib/dynamoClient';
 import { logger } from '../lib/logger';
+import { failureCode } from '../lib/notificationFailure';
 import { requireEnv } from '../lib/config';
 import {
   dispatchTable,
@@ -25,6 +26,7 @@ import {
   conditionalFailure,
 } from '../repositories/notificationRepository';
 import { listPayloads, deletePayload } from '../repositories/notificationPayloadRepository';
+import { stagingHealthy } from './stagingHealth';
 import { operationalAlert } from './operationalAlertService';
 import {
   COMPLETION_CHECK_DELAY_MS,
@@ -174,59 +176,95 @@ export async function auditCompletionChecks(cleanupAt: number): Promise<void> {
   }
 }
 
-export async function watchdog(now: number): Promise<boolean> {
-  let healthy = true;
-  try {
-    if ((await queueAge(now)) >= 120) {
-      healthy = false;
-      await operationalAlert('notify', 'queueAge');
-    }
-    const missing: NotificationTrigger[] = [];
-    const today = jstDateOf(new Date(now));
-    const todayStart = Date.parse(`${today}T00:00:00+09:00`);
-    const yesterday = jstDateOf(new Date(todayStart - 1));
-    const dayBeforeYesterday = jstDateOf(new Date(todayStart - 86_400_001));
-    for (const kind of ['dailyReminder', 'monthlySummary'] as const) {
-      for (const targetDate of [dayBeforeYesterday, yesterday, today]) {
-        const scheduled = fromScheduledTime(kind, configuredScheduledTime({ kind, targetDate }));
-        if (!scheduled) continue;
-        const checkAt = scheduled.scheduledAt + 300_000;
-        if (checkAt < todayStart || now < checkAt) continue;
-        const trigger = { kind, targetDate };
-        const run = await getRun(trigger);
-        if (!run || !run.enumerationDone || run.completed < run.expected) {
-          healthy = false;
-          missing.push(trigger);
-        }
+type WatchdogStage =
+  'queueAge' | 'queueAgeAlert' | 'getRun' | 'runMissingAlert' | 'stagingHealth' | 'putMetricData';
+
+export class WatchdogFailure extends Error {
+  readonly causeCode: string;
+
+  constructor(
+    readonly stage: WatchdogStage,
+    error: unknown,
+  ) {
+    super('WATCHDOG_FAILED');
+    this.causeCode = failureCode(error);
+  }
+}
+
+async function missingRuns(now: number): Promise<NotificationTrigger[]> {
+  const missing: NotificationTrigger[] = [];
+  const today = jstDateOf(new Date(now));
+  const todayStart = Date.parse(`${today}T00:00:00+09:00`);
+  const yesterday = jstDateOf(new Date(todayStart - 1));
+  const dayBeforeYesterday = jstDateOf(new Date(todayStart - 86_400_001));
+  for (const kind of ['dailyReminder', 'monthlySummary'] as const) {
+    for (const targetDate of [dayBeforeYesterday, yesterday, today]) {
+      const scheduled = fromScheduledTime(kind, configuredScheduledTime({ kind, targetDate }));
+      if (!scheduled) continue;
+      const checkAt = scheduled.scheduledAt + 300_000;
+      if (checkAt < todayStart || now < checkAt) continue;
+      const trigger = { kind, targetDate };
+      const run = await getRun(trigger);
+      if (!run || !run.enumerationDone || run.completed < run.expected) {
+        missing.push(trigger);
       }
     }
-    let alertFailed = false;
+  }
+  return missing;
+}
+
+async function publishNotifyHealth(now: number, healthy: boolean): Promise<void> {
+  await cw.send(
+    new PutMetricDataCommand({
+      Namespace: `Housework/${requireEnv('ENV')}`,
+      MetricData: [
+        {
+          MetricName: 'NotifyHealth',
+          Value: healthy ? 1 : 0,
+          Unit: 'Count',
+          Timestamp: new Date(now),
+        },
+      ],
+    }),
+    options(),
+  );
+}
+
+export async function checkStagingHealth(now: number): Promise<void> {
+  // Schedulerは5分の区切りの1分後に起動する。
+  const healthy = await stagingHealthy(cw, now - 60_000);
+  await publishNotifyHealth(now, healthy);
+}
+
+export async function watchdog(now: number): Promise<boolean> {
+  let stage: WatchdogStage = 'queueAge';
+  try {
+    let healthy = (await queueAge(now)) < 120;
+    if (!healthy) {
+      stage = 'queueAgeAlert';
+      await operationalAlert('notify', 'queueAge');
+    }
+    stage = 'getRun';
+    const missing = await missingRuns(now);
+    if (missing.length) healthy = false;
+    // 他の予定の通知とヘルス更新を終えてから、最初の失敗を入口に返す。
+    let alertFailure: WatchdogFailure | undefined;
     for (const trigger of missing) {
       try {
         await alertMissing(trigger);
-      } catch {
-        alertFailed = true;
+      } catch (error) {
+        alertFailure ??= new WatchdogFailure('runMissingAlert', error);
       }
     }
-    await cw.send(
-      new PutMetricDataCommand({
-        Namespace: `Housework/${requireEnv('ENV')}`,
-        MetricData: [
-          {
-            MetricName: 'NotifyHealth',
-            Value: healthy ? 1 : 0,
-            Unit: 'Count',
-            Timestamp: new Date(now),
-          },
-        ],
-      }),
-      options(),
-    );
-    if (alertFailed) throw new Error('RUN_MISSING_ALERT_FAILED');
+    stage = 'stagingHealth';
+    if (!(await stagingHealthy(cw, now))) healthy = false;
+    stage = 'putMetricData';
+    await publishNotifyHealth(now, healthy);
+    if (alertFailure) throw alertFailure;
     return healthy;
-  } catch {
-    await operationalAlert('notify', 'internal');
-    throw new Error('WATCHDOG_FAILED');
+  } catch (error) {
+    if (error instanceof WatchdogFailure) throw error;
+    throw new WatchdogFailure(stage, error);
   }
 }
 /** 清掃が止まった日も取り直せるカーソル。24時間を過ぎた読取は別途拒否する。 */

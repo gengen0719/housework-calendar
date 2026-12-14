@@ -9,12 +9,16 @@ import { buildApp } from '../../lib/app.js';
 import { CONTENT_SECURITY_POLICY } from '../../lib/app-stack.js';
 
 import {
+  FAKE_DEVIN_ORG_ID,
   FAKE_ORIGIN_VERIFY_SECRET,
   GITHUB_OIDC_AUD_CONDITION_KEY,
   GITHUB_OIDC_SUB_CONDITION_KEY,
 } from '../fixtures/fakeSecrets.js';
 let distDir: string;
 let templates: Record<string, Template>;
+let accountWithIds: Template;
+let configuredStaging: Template;
+let configuredProduction: Template;
 
 function makeApp(context: Record<string, string>): App {
   return new App({
@@ -39,6 +43,26 @@ beforeAll(() => {
       templates[stack.stackName] = Template.fromStack(child as never);
     }
   }
+
+  // 両環境のLambdaのバンドルを伴うため、設定を変えた構成もここで一度だけ合成する。
+  const configured = buildApp(
+    makeApp({
+      reservedConcurrency: '5',
+      stagingDevinOrgId: FAKE_DEVIN_ORG_ID,
+      githubOwner: 'octo',
+      githubRepo: 'housework',
+      githubOwnerId: '74813858',
+      githubRepoId: '1441628441',
+      budgetEmail: 'owner@example.com',
+    }),
+  );
+  accountWithIds = Template.fromStack(configured.node.findChild('Housework-Account') as never);
+  configuredStaging = Template.fromStack(
+    configured.node.findChild('Housework-staging-App') as never,
+  );
+  configuredProduction = Template.fromStack(
+    configured.node.findChild('Housework-production-App') as never,
+  );
 }, 120_000);
 
 afterAll(() => {
@@ -61,6 +85,7 @@ describe('U1 CDK stacks', () => {
   it('Codex Cloud の OIDC ロールは staging の接続に固定する', () => {
     const staging = t('Housework-staging-App');
     const stagingTemplate = staging.toJSON();
+    staging.resourceCountIs('AWS::IAM::OIDCProvider', 1);
     staging.hasResourceProperties('AWS::IAM::OIDCProvider', {
       Url: 'https://auth.openai.com',
       ClientIdList: ['sts.amazonaws.com'],
@@ -115,6 +140,48 @@ describe('U1 CDK stacks', () => {
     ).toBeUndefined();
   });
 
+  it('指定した Devin 組織だけを既存の staging 読み取り専用ロールの信頼先に追加する', () => {
+    const resources = configuredStaging.toJSON().Resources;
+    configuredStaging.resourceCountIs('AWS::IAM::OIDCProvider', 2);
+    expect(resources.DevinOidcProvider).toMatchObject({
+      Condition: 'CodexStagingTargetAccount',
+      Properties: { Url: 'https://app.devin.ai', ClientIdList: ['sts.amazonaws.com'] },
+    });
+
+    const original = t('Housework-staging-App').toJSON().Resources.CodexStagingReadOnlyRole;
+    const role = resources.CodexStagingReadOnlyRole;
+    expect(role.Condition).toBe(original.Condition);
+    expect(role.Properties).toEqual({
+      ...original.Properties,
+      AssumeRolePolicyDocument: {
+        Version: '2012-10-17',
+        Statement: [
+          ...original.Properties.AssumeRolePolicyDocument.Statement,
+          {
+            Effect: 'Allow',
+            Principal: { Federated: { 'Fn::GetAtt': ['DevinOidcProvider', 'Arn'] } },
+            Action: 'sts:AssumeRoleWithWebIdentity',
+            Condition: {
+              StringEquals: {
+                'app.devin.ai:aud': 'sts.amazonaws.com',
+                'app.devin.ai:sub': `org_id:${FAKE_DEVIN_ORG_ID}`,
+              },
+            },
+          },
+        ],
+      },
+    });
+    configuredProduction.resourceCountIs('AWS::IAM::OIDCProvider', 0);
+    expect(configuredProduction.toJSON().Resources.CodexStagingReadOnlyRole).toBeUndefined();
+  });
+
+  it.each(['*', 'org_id:example', ' '])(
+    '不正な Devin 組織 ID %s を拒否する',
+    (stagingDevinOrgId) => {
+      expect(() => buildApp(makeApp({ stagingDevinOrgId }))).toThrow(/stagingDevinOrgId/);
+    },
+  );
+
   it('Lambda は Node.js 22・arm64・256MB・30 秒で、関数 URL は認証 NONE', () => {
     const app = t('Housework-staging-App');
     app.hasResourceProperties('AWS::Lambda::Function', {
@@ -144,12 +211,10 @@ describe('U1 CDK stacks', () => {
     expect(JSON.stringify(t('Housework-staging-App').toJSON())).not.toContain(
       'ReservedConcurrentExecutions',
     );
-    const app = buildApp(makeApp({ reservedConcurrency: '5' }));
-    const stack = app.node.findChild('Housework-staging-App');
-    Template.fromStack(stack as never).hasResourceProperties('AWS::Lambda::Function', {
+    configuredStaging.hasResourceProperties('AWS::Lambda::Function', {
       ReservedConcurrentExecutions: 5,
     });
-  }, 120_000);
+  });
 
   it('ロググループの保存は 30 日', () => {
     const app = t('Housework-staging-App');
@@ -347,16 +412,7 @@ describe('U1 CDK stacks', () => {
   });
 
   it('Account: ID を渡すと、名前だけの sub と ID 入りの sub の両方に完全一致で引き受けられる', () => {
-    const app = buildApp(
-      makeApp({
-        githubOwner: 'octo',
-        githubRepo: 'housework',
-        githubOwnerId: '74813858',
-        githubRepoId: '1441628441',
-        budgetEmail: 'owner@example.com',
-      }),
-    );
-    const account = Template.fromStack(app.node.findChild('Housework-Account') as never);
+    const account = accountWithIds;
     account.hasResourceProperties('AWS::IAM::Role', {
       RoleName: 'housework-calendar-github-staging-deploy',
       AssumeRolePolicyDocument: Match.objectLike({

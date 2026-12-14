@@ -33,7 +33,7 @@ export function StatusChangeDialog({ preview, busy = false, onConfirm, onCancel 
   return (
     <Dialog
       open
-      onClose={onCancel}
+      onClose={busy ? undefined : onCancel}
       aria-labelledby="status-change-heading"
       data-testid="status-change-dialog"
     >
@@ -65,7 +65,12 @@ export function StatusChangeDialog({ preview, busy = false, onConfirm, onCancel 
         >
           {STATUS_CONFIRM_BUTTON}
         </Button>
-        <Button variant="outlined" onClick={onCancel} data-testid="status-change-cancel-button">
+        <Button
+          variant="outlined"
+          disabled={busy}
+          onClick={onCancel}
+          data-testid="status-change-cancel-button"
+        >
           {STATUS_CANCEL_BUTTON}
         </Button>
       </DialogActions>

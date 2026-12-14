@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Button, CircularProgress, Stack, TextField, Typography } from '@mui/material';
+import {
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
 import type { ChoreType, ChoreTypeInput, Reason, Role } from '@housework/shared';
 import {
   CHORE_TYPE_ALREADY_GONE,
@@ -199,6 +209,24 @@ export function ChoreTypesPage({ role, authorized, onBack, purpose = 'regular' }
       <Typography component="h1" variant="h5">
         {purpose === 'adhoc' ? '臨時のお手伝いの種類' : 'お手伝いの種類'}
       </Typography>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        {isAdmin && (
+          <Button
+            variant="contained"
+            disabled={busy}
+            onClick={() => {
+              setNotice(undefined);
+              setForm({ mode: 'create' });
+            }}
+            data-testid="add-button"
+          >
+            追加
+          </Button>
+        )}
+        <Button variant="outlined" onClick={onBack} data-testid="back-button">
+          家族の設定へ戻る
+        </Button>
+      </Stack>
       {notice && (
         <Typography color="error" role="alert" data-testid="chore-type-notice">
           {notice}
@@ -206,20 +234,23 @@ export function ChoreTypesPage({ role, authorized, onBack, purpose = 'regular' }
       )}
       {renderBody()}
       {confirming && (
-        <Stack
-          spacing={1}
+        <Dialog
+          open
           role="alertdialog"
-          aria-label={confirming.kind === 'delete' ? '消す確かめ' : '使わない確かめ'}
+          aria-labelledby="chore-confirm-title"
+          onClose={() => setConfirming(undefined)}
           data-testid={`${confirming.kind}-confirm`}
         >
-          <Typography>
+          <DialogTitle id="chore-confirm-title">{confirming.choreType.name}</DialogTitle>
+          <DialogContent>
             {confirming.kind === 'delete'
               ? CHORE_TYPE_DELETE_CONFIRM
               : CHORE_TYPE_DEACTIVATE_CONFIRM}
-          </Typography>
-          <Stack direction="row" spacing={1}>
+          </DialogContent>
+          <DialogActions>
             <Button
               variant="contained"
+              color="error"
               disabled={busy}
               onClick={() =>
                 void (confirming.kind === 'delete'
@@ -232,13 +263,14 @@ export function ChoreTypesPage({ role, authorized, onBack, purpose = 'regular' }
             </Button>
             <Button
               variant="outlined"
+              autoFocus
               onClick={() => setConfirming(undefined)}
               data-testid="confirm-cancel-button"
             >
               やめる
             </Button>
-          </Stack>
-        </Stack>
+          </DialogActions>
+        </Dialog>
       )}
       {isAdmin && form && (
         <ChoreTypeForm
@@ -258,24 +290,6 @@ export function ChoreTypesPage({ role, authorized, onBack, purpose = 'regular' }
           }}
         />
       )}
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-        {isAdmin && !form && (
-          <Button
-            variant="contained"
-            disabled={busy}
-            onClick={() => {
-              setNotice(undefined);
-              setForm({ mode: 'create' });
-            }}
-            data-testid="add-button"
-          >
-            追加
-          </Button>
-        )}
-        <Button variant="outlined" onClick={onBack} data-testid="back-button">
-          家族の設定へ戻る
-        </Button>
-      </Stack>
     </Stack>
   );
 }
@@ -310,10 +324,19 @@ function ChoreTypeRow({
     <Stack
       component="li"
       spacing={0.5}
-      sx={{ listStyle: 'none', alignItems: 'flex-start' }}
+      sx={{
+        listStyle: 'none',
+        alignItems: 'flex-start',
+        p: 1.5,
+        bgcolor: 'background.paper',
+        borderRadius: 2,
+      }}
       data-testid="chore-type-row"
     >
-      <Typography data-testid="chore-type-title" sx={{ overflowWrap: 'anywhere' }}>
+      <Typography
+        data-testid="chore-type-title"
+        sx={{ fontWeight: 'bold', overflowWrap: 'anywhere' }}
+      >
         <span data-testid="chore-type-name">{choreType.name}</span>
         {'\u3000'}
         <span data-testid="chore-type-price">{choreType.unitPrice} 円</span>
@@ -429,6 +452,11 @@ function ChoreTypeForm({ target, authorized, onClose, onSaved, onGone, purpose }
   const [description, setDescription] = useState(editing?.description ?? '');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const field = formRef.current?.querySelector('[aria-invalid="true"], [role="alert"]');
+    field?.scrollIntoView?.({ block: 'nearest' });
+  }, [errors]);
   // 登録の操作ごとの識別子。通信の失敗で送り直すときだけ同じ値を使い、入力を変えたら作り直す
   const keyRef = useRef<string | undefined>(undefined);
 
@@ -484,67 +512,98 @@ function ChoreTypeForm({ target, authorized, onClose, onSaved, onGone, purpose }
   }
 
   return (
-    <Stack component="form" spacing={2} onSubmit={submit} noValidate data-testid="chore-type-form">
-      <Typography component="h2" variant="h6">
-        {editing ? '種類を変える' : '種類を追加する'}
-      </Typography>
-      <TextField
-        label="名前"
-        value={name}
-        onChange={(e) => edit(setName)(e.target.value)}
-        error={errors.name !== undefined}
-        slotProps={{
-          htmlInput: { maxLength: CHORE_TYPE_NAME_MAX_LENGTH + 10, 'data-testid': 'name-input' },
-        }}
-      />
-      <FieldError message={errors.name} testId="name-error" />
-      <Typography variant="body2" color="text.secondary" data-testid="name-hint">
-        {CHORE_TYPE_NAME_HINT}
-      </Typography>
-      <TextField
-        label="単価（円）"
-        value={unitPrice}
-        onChange={(e) => edit(setUnitPrice)(e.target.value)}
-        error={errors.unitPrice !== undefined}
-        slotProps={{
-          htmlInput: { inputMode: 'numeric', 'data-testid': 'unit-price-input' },
-        }}
-      />
-      <FieldError message={errors.unitPrice} testId="unit-price-error" />
-      {editing && (
-        <Typography variant="body2" color="text.secondary" data-testid="price-change-note">
-          {CHORE_TYPE_PRICE_CHANGE_NOTE}
-        </Typography>
-      )}
-      <TextField
-        label="説明（なくてもかまいません）"
-        value={description}
-        multiline
-        minRows={2}
-        onChange={(e) => edit(setDescription)(e.target.value)}
-        error={errors.description !== undefined}
-        slotProps={{
-          htmlInput: {
-            maxLength: CHORE_TYPE_DESCRIPTION_MAX_LENGTH + 20,
-            'data-testid': 'description-input',
-          },
-        }}
-      />
-      <FieldError message={errors.description} testId="description-error" />
-      {errors.general && (
-        <Typography color="error" role="alert" data-testid="form-error">
-          {errors.general}
-        </Typography>
-      )}
-      <Stack direction="row" spacing={1}>
-        <Button type="submit" variant="contained" disabled={saving} data-testid="save-button">
-          保存
-        </Button>
-        <Button variant="outlined" onClick={onClose} data-testid="form-cancel-button">
-          やめる
-        </Button>
+    <Dialog
+      open
+      fullWidth
+      aria-labelledby="chore-form-title"
+      onClose={(_, reason) => {
+        if (!saving && reason === 'escapeKeyDown') onClose();
+      }}
+    >
+      <Stack
+        component="form"
+        ref={formRef}
+        sx={{ minHeight: 0 }}
+        onSubmit={submit}
+        noValidate
+        data-testid="chore-type-form"
+      >
+        <DialogTitle id="chore-form-title">
+          {editing ? '種類を変える' : '種類を追加する'}
+        </DialogTitle>
+        <DialogContent dividers sx={{ p: 2 }}>
+          <Stack spacing={1.5}>
+            <TextField
+              disabled={saving}
+              label="名前"
+              value={name}
+              onChange={(e) => edit(setName)(e.target.value)}
+              error={errors.name !== undefined}
+              slotProps={{
+                htmlInput: {
+                  maxLength: CHORE_TYPE_NAME_MAX_LENGTH + 10,
+                  'data-testid': 'name-input',
+                },
+              }}
+            />
+            <FieldError message={errors.name} testId="name-error" />
+            <Typography variant="body2" color="text.secondary" data-testid="name-hint">
+              {CHORE_TYPE_NAME_HINT}
+            </Typography>
+            <TextField
+              disabled={saving}
+              label="単価（円）"
+              value={unitPrice}
+              onChange={(e) => edit(setUnitPrice)(e.target.value)}
+              error={errors.unitPrice !== undefined}
+              slotProps={{
+                htmlInput: { inputMode: 'numeric', 'data-testid': 'unit-price-input' },
+              }}
+            />
+            <FieldError message={errors.unitPrice} testId="unit-price-error" />
+            {editing && (
+              <Typography variant="body2" color="text.secondary" data-testid="price-change-note">
+                {CHORE_TYPE_PRICE_CHANGE_NOTE}
+              </Typography>
+            )}
+            <TextField
+              disabled={saving}
+              label="説明（任意）"
+              value={description}
+              multiline
+              minRows={2}
+              onChange={(e) => edit(setDescription)(e.target.value)}
+              error={errors.description !== undefined}
+              slotProps={{
+                htmlInput: {
+                  maxLength: CHORE_TYPE_DESCRIPTION_MAX_LENGTH + 20,
+                  'data-testid': 'description-input',
+                },
+              }}
+            />
+            <FieldError message={errors.description} testId="description-error" />
+            {errors.general && (
+              <Typography color="error" role="alert" data-testid="form-error">
+                {errors.general}
+              </Typography>
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button type="submit" variant="contained" disabled={saving} data-testid="save-button">
+            保存
+          </Button>
+          <Button
+            disabled={saving}
+            variant="outlined"
+            onClick={onClose}
+            data-testid="form-cancel-button"
+          >
+            やめる
+          </Button>
+        </DialogActions>
       </Stack>
-    </Stack>
+    </Dialog>
   );
 }
 

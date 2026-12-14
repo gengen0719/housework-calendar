@@ -37,7 +37,7 @@ export function buildCreateItems(
         ConditionExpression: 'attribute_not_exists(sk)',
       },
     },
-    buildPutItem(request, now),
+    buildPutItem(request, now, record.familyId),
     ...guards,
   ];
 }

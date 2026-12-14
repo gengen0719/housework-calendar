@@ -26,7 +26,7 @@ export function RecordConfirmDialog({ date, choreName, busy = false, onConfirm, 
   return (
     <Dialog
       open
-      onClose={onCancel}
+      onClose={busy ? undefined : onCancel}
       aria-labelledby="record-confirm-heading"
       data-testid="record-confirm-dialog"
     >
@@ -46,7 +46,12 @@ export function RecordConfirmDialog({ date, choreName, busy = false, onConfirm, 
         >
           {RECORD_CONFIRM_BUTTON}
         </Button>
-        <Button variant="outlined" onClick={onCancel} data-testid="record-cancel-button">
+        <Button
+          variant="outlined"
+          disabled={busy}
+          onClick={onCancel}
+          data-testid="record-cancel-button"
+        >
           {RECORD_CANCEL_BUTTON}
         </Button>
       </DialogActions>

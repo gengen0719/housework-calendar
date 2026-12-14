@@ -29,8 +29,7 @@ describe('通知の配備構成', () => {
     for (const env of ['staging', 'production'])
       templates[`Housework-${env}-Data`]!.resourceCountIs('AWS::DynamoDB::Table', 11);
   });
-  it('通知処理と運用鍵の作成を含めてLambdaは6つ', () =>
-    app().resourceCountIs('AWS::Lambda::Function', 6));
+  it('家族の廃止を含めてLambdaは7つ', () => app().resourceCountIs('AWS::Lambda::Function', 7));
   it.each(['staging', 'production'])('%sの通知を環境固有の運用鍵の作成後に配備する', (env) => {
     const template = templates[`Housework-${env}-App`]!;
     const keyResources = template.findResources('Custom::NotificationOperationalKey');
@@ -54,9 +53,25 @@ describe('通知の配備構成', () => {
     });
   });
   it('公開URLは元の2つだけ', () => app().resourceCountIs('AWS::Lambda::Url', 2));
-  it('キューはWorkとDLQの2つ', () => app().resourceCountIs('AWS::SQS::Queue', 2));
+  it('通知と家族廃止でそれぞれ専用のキューとDLQを持つ', () => {
+    const queues = app().findResources('AWS::SQS::Queue');
+    const ids = Object.keys(queues);
+    expect(ids).toHaveLength(4);
+    for (const [source, deadLetter] of [
+      ['NotificationsWorkQueue', 'NotificationsDeadLetterQueue'],
+      ['FamilyDeletionQueue', 'FamilyDeletionDLQ'],
+    ] as const) {
+      const queueId = ids.find((id) => id.startsWith(source));
+      const dlqId = ids.find((id) => id.startsWith(deadLetter));
+      expect(queueId).toBeDefined();
+      expect(dlqId).toBeDefined();
+      expect(queues[queueId!]!.Properties.RedrivePolicy.deadLetterTargetArn).toEqual({
+        'Fn::GetAtt': [dlqId, 'Arn'],
+      });
+    }
+  });
   it('ステージングでは毎分の監視を予定時刻5分後の完了確認に切り替える', () => {
-    app().resourceCountIs('AWS::Scheduler::Schedule', 6);
+    app().resourceCountIs('AWS::Scheduler::Schedule', 7);
     const schedules = resources('AWS::Scheduler::Schedule').map((row) => row.Properties);
     expect(schedules.map((row) => row.ScheduleExpression)).not.toContain('rate(1 minute)');
     for (const [expression, kind] of [
@@ -92,9 +107,48 @@ describe('通知の配備構成', () => {
     });
   });
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
-  it('アラームは環境に5つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 5));
-  it('ログは運用鍵作成を含めて4グループで30日', () => {
-    app().resourceCountIs('AWS::Logs::LogGroup', 4);
+  it('アラームはステージングに6つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 6));
+  it('追加監視はstagingのnotifyから同じスタックの関数とSNSだけを参照する', () => {
+    app().hasResourceProperties('AWS::Scheduler::Schedule', {
+      ScheduleExpression: 'cron(1/5 * * * ? *)',
+      Target: Match.objectLike({ Input: JSON.stringify({ operation: 'stagingHealth' }) }),
+    });
+    templates['Housework-production-App']!.resourcePropertiesCountIs(
+      'AWS::Scheduler::Schedule',
+      { ScheduleExpression: 'cron(1/5 * * * ? *)' },
+      0,
+    );
+    const ref = (type: string, prefix: string) =>
+      Object.keys(app().findResources(type)).find((id) => id.startsWith(prefix));
+    app().hasResourceProperties('AWS::Lambda::Function', {
+      Environment: {
+        Variables: {
+          ENTRY: 'notify',
+          MONITOR_API_FUNCTION: { Ref: ref('AWS::Lambda::Function', 'ApiFunction') },
+          MONITOR_LINE_FUNCTION: { Ref: ref('AWS::Lambda::Function', 'LineFunction') },
+          MONITOR_ALERT_TOPIC: {
+            'Fn::GetAtt': [ref('AWS::SNS::Topic', 'NotificationsAlertTopic'), 'TopicName'],
+          },
+        },
+      },
+    });
+    app().hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmDescription: Match.stringLikeRegexp('STAGING_HEALTH_BREACH'),
+      Namespace: 'Housework/staging',
+      MetricName: 'NotifyHealth',
+      Statistic: 'Minimum',
+      Period: 300,
+      TreatMissingData: 'breaching',
+      Threshold: 1,
+      ComparisonOperator: 'LessThanThreshold',
+      AlarmActions: [{ Ref: ref('AWS::SNS::Topic', 'NotificationsAlertTopic') }],
+    });
+    expect(JSON.stringify(templates['Housework-production-App']!.toJSON())).not.toMatch(
+      /MONITOR_|STAGING_HEALTH/,
+    );
+  });
+  it('ログは運用鍵作成を含めて5グループで30日', () => {
+    app().resourceCountIs('AWS::Logs::LogGroup', 5);
     for (const row of resources('AWS::Logs::LogGroup'))
       expect(row.Properties.RetentionInDays).toBe(30);
   });
@@ -102,11 +156,19 @@ describe('通知の配備構成', () => {
     for (const row of resources('AWS::Scheduler::Schedule'))
       expect(row.Properties.State).toBe('DISABLED');
   });
-  it('既定のSQS連携は無効', () => {
-    expect(resources('AWS::Lambda::EventSourceMapping')[0]!.Properties.Enabled).toBe(false);
+  it('既定の通知SQS連携は無効', () => {
+    expect(
+      resources('AWS::Lambda::EventSourceMapping').find((row) =>
+        JSON.stringify(row.Properties.EventSourceArn).includes('NotificationsWorkQueue'),
+      )!.Properties.Enabled,
+    ).toBe(false);
   });
   it('SQSは部分失敗とバッチ1', () => {
-    expect(resources('AWS::Lambda::EventSourceMapping')[0]!.Properties).toMatchObject({
+    expect(
+      resources('AWS::Lambda::EventSourceMapping').find((row) =>
+        JSON.stringify(row.Properties.EventSourceArn).includes('NotificationsWorkQueue'),
+      )!.Properties,
+    ).toMatchObject({
       BatchSize: 1,
       FunctionResponseTypes: ['ReportBatchItemFailures'],
       ScalingConfig: { MaximumConcurrency: 2 },
@@ -178,7 +240,7 @@ describe('通知の配備構成', () => {
   });
   it('GetMetricStatistics例外はリージョン条件付き', () => {
     const policies = JSON.stringify(app().findResources('AWS::IAM::Policy'));
-    expect(policies).not.toContain('cloudwatch:GetMetricStatistics');
+    expect(policies).toContain('cloudwatch:GetMetricStatistics');
     expect(
       JSON.stringify(templates['Housework-production-App']!.findResources('AWS::IAM::Policy')),
     ).toContain('cloudwatch:GetMetricStatistics');
@@ -215,7 +277,7 @@ describe('通知の配備構成', () => {
           },
         }),
       ),
-    ).toThrow();
+    ).toThrow(/合算見積もり確認が必要/);
   });
   it('本番通知メタデータは保持', () => {
     const rows = Object.entries(

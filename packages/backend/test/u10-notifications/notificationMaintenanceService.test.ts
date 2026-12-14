@@ -1,3 +1,5 @@
+import { handler } from '../../src/entries/notify';
+import { logger } from '../../src/lib/logger';
 import { FAKE_U10_RETRY_KEY, FAKE_U10_BACKUP_NAME } from '../fixtures/fakeSecrets';
 import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { mockClient } from 'aws-sdk-client-mock';
@@ -25,6 +27,7 @@ import {
   watchdog,
   auditCompletionChecks,
   checkCompletion,
+  checkStagingHealth,
   queueAge,
   cleanup,
   backup,
@@ -43,6 +46,11 @@ beforeEach(() => {
   doc.reset();
   doc.on(QueryCommand).resolves({ Items: [] });
   process.env.ENV = 'staging';
+  vi.stubEnv('MONITOR_API_FUNCTION', 'api-fn');
+  vi.stubEnv('MONITOR_LINE_FUNCTION', 'line-fn');
+  vi.stubEnv('AWS_LAMBDA_FUNCTION_NAME', 'notify-fn');
+  vi.stubEnv('MONITOR_ALERT_TOPIC', 'alerts');
+  vi.stubEnv('CALENDAR_TABLE', 'calendar');
   process.env.NOTIFICATION_QUEUE_NAME = 'work';
   process.env.NOTIFICATION_DISPATCHES_TABLE = 'dispatches';
   process.env.NOTIFICATION_DISPATCHES_ARN = tableArn;
@@ -129,11 +137,133 @@ describe('起動と滞留の見守り', () => {
       EndTime: new Date(1000000),
     });
   });
+  it.each([
+    [{ name: 'ThrottlingException' }, 'ThrottlingException'],
+    [{ code: 'ECONNRESET' }, 'ECONNRESET'],
+    [{ name: FAKE_U10_RETRY_KEY, code: FAKE_U10_RETRY_KEY }, 'UNKNOWN'],
+  ])(
+    'キュー監視失敗は安全な原因 %s と内部障害1件だけを記録し再試行できる',
+    async (fields, causeCode) => {
+      vi.stubEnv('NOTIFICATIONS_ENABLED', 'true');
+      vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2027-01-31T06:00:42Z'));
+      const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      cw.on(GetMetricStatisticsCommand)
+        .rejectsOnce(Object.assign(new Error(FAKE_U10_RETRY_KEY), fields))
+        .resolves({});
+      cw.on(PutMetricDataCommand).resolves({});
+
+      await expect(handler({ operation: 'watchdog' })).rejects.toThrow('NOTIFY_ENTRY_FAILED');
+      expect(log).toHaveBeenCalledExactlyOnceWith({
+        event: 'NOTIFY_ENTRY_DIAGNOSTIC',
+        operation: 'watchdog',
+        stage: 'watchdog',
+        errorCode: 'WATCHDOG_FAILED',
+        watchdogStage: 'queueAge',
+        causeCode,
+      });
+      await expect(handler({ operation: 'watchdog' })).resolves.toBeUndefined();
+      expect(alert.operationalAlert).toHaveBeenCalledExactlyOnceWith('notify', 'internal');
+      expect(cw.commandCalls(PutMetricDataCommand)).toHaveLength(1);
+    },
+  );
+  it('ヘルスの書き込み失敗を読み取りと区別する', async () => {
+    cw.on(GetMetricStatisticsCommand).resolves({});
+    cw.on(PutMetricDataCommand).rejects(Object.assign(new Error(), { name: 'AbortError' }));
+    await expect(watchdog(Date.parse('2027-01-31T06:00:42Z'))).rejects.toMatchObject({
+      stage: 'putMetricData',
+      causeCode: 'AbortError',
+    });
+  });
   it('予定前は正常値1を出す', async () => {
     cw.on(GetMetricStatisticsCommand).resolves({});
     cw.on(PutMetricDataCommand).resolves({});
     expect(await watchdog(Date.parse('2027-01-31T06:00:00Z'))).toBe(true);
     expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input.MetricData?.[0]?.Value).toBe(1);
+  });
+  describe('ステージングの追加監視', () => {
+    const now = Date.parse('2027-01-31T06:00:42Z');
+    beforeEach(() => {
+      cw.on(GetMetricStatisticsCommand).resolves({});
+      cw.on(PutMetricDataCommand).resolves({});
+    });
+    it('5分ごとの監視は12指標を集計してヘルス値だけを出す', async () => {
+      const run = vi.spyOn(repo, 'getRun');
+      const started = Date.parse('2027-01-31T06:01:42Z');
+      cw.on(GetMetricStatisticsCommand, { MetricName: 'Url5xxCount' }).resolves({
+        Datapoints: [{ Sum: 1 }],
+      });
+      await checkStagingHealth(started);
+      const requests = cw.commandCalls(GetMetricStatisticsCommand).map(({ args }) => args[0].input);
+      expect(requests).toHaveLength(12);
+      expect(requests).not.toContainEqual(expect.objectContaining({ Namespace: 'AWS/SQS' }));
+      expect(
+        requests.every(({ EndTime }) => EndTime?.getTime() === Date.parse('2027-01-31T06:00:00Z')),
+      ).toBe(true);
+      expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input).toMatchObject({
+        Namespace: 'Housework/staging',
+        MetricData: [{ MetricName: 'NotifyHealth', Value: 0, Timestamp: new Date(started) }],
+      });
+      expect(run).not.toHaveBeenCalled();
+    });
+    it('本番はキューだけを読む', async () => {
+      vi.stubEnv('ENV', 'production');
+      expect(await watchdog(now)).toBe(true);
+      expect(cw.commandCalls(GetMetricStatisticsCommand)).toHaveLength(1);
+    });
+    it.each([
+      ['AWS/Lambda', 'Throttles', 'FunctionName', 'notify-fn'],
+      ['AWS/Lambda', 'Url5xxCount', 'FunctionName', 'api-fn'],
+      ['AWS/Lambda', 'Url5xxCount', 'FunctionName', 'line-fn'],
+      ['AWS/DynamoDB', 'ReadThrottleEvents', 'TableName', 'calendar'],
+      ['AWS/DynamoDB', 'WriteThrottleEvents', 'TableName', 'calendar'],
+      ['AWS/SNS', 'NumberOfNotificationsFailed', 'TopicName', 'alerts'],
+    ])('%s %s %s=%s は1件で異常', async (Namespace, MetricName, Name, Value) => {
+      cw.on(GetMetricStatisticsCommand, {
+        Namespace,
+        MetricName,
+        Dimensions: [{ Name, Value }],
+        Statistics: ['Sum'],
+        StartTime: new Date('2027-01-31T05:55:00Z'),
+        EndTime: new Date('2027-01-31T06:00:00Z'),
+      }).resolves({ Datapoints: [{ Sum: 1 }] });
+      expect(await watchdog(now)).toBe(false);
+      expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input).toMatchObject({
+        Namespace: 'Housework/staging',
+        MetricData: [{ MetricName: 'NotifyHealth', Value: 0 }],
+      });
+    });
+    it.each([20, 21])('直近1時間の無効な招待が%d回', async (count) => {
+      cw.on(GetMetricStatisticsCommand, {
+        Namespace: 'Housework/staging',
+        MetricName: 'InvitationInvalidCount',
+        StartTime: new Date('2027-01-31T05:00:00Z'),
+        EndTime: new Date('2027-01-31T06:00:00Z'),
+      }).resolves({ Datapoints: [{ Sum: 10 }, { Sum: count - 10 }] });
+      expect(await watchdog(now)).toBe(count === 20);
+    });
+    it.each([24999, 25000])('Durationの最大値が%dms', async (Maximum) => {
+      cw.on(GetMetricStatisticsCommand, {
+        MetricName: 'Duration',
+        Statistics: ['Maximum'],
+      }).resolves({ Datapoints: [{ Maximum: 21000 }, { Maximum }] });
+      expect(await watchdog(now)).toBe(Maximum < 25000);
+    });
+    it('指標の取得失敗を欠測と区別して0を出す', async () => {
+      const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      cw.on(GetMetricStatisticsCommand, { MetricName: 'Throttles' }).rejects(
+        Object.assign(new Error(FAKE_U10_RETRY_KEY), { name: 'TimeoutError' }),
+      );
+      expect(await watchdog(now)).toBe(false);
+      expect(log).toHaveBeenCalledWith({
+        event: 'STAGING_HEALTH_READ_FAILED',
+        target: 'api',
+        metric: 'Throttles',
+        errorCode: 'TimeoutError',
+      });
+      expect(cw.commandCalls(PutMetricDataCommand)[0]!.args[0].input.MetricData?.[0]?.Value).toBe(
+        0,
+      );
+    });
   });
   describe('runMissing の送信記録', () => {
     const now = Date.parse('2027-01-31T07:05:00Z');
@@ -188,7 +318,7 @@ describe('起動と滞留の見守り', () => {
       expect(await watchdog(now + 60_000)).toBe(false);
       expect(missingAlerts()).toEqual([['notify', 'runMissing', daily]]);
       expect(repo.getRun).toHaveBeenCalledTimes(2);
-      expect(cw.commandCalls(GetMetricStatisticsCommand)).toHaveLength(2);
+      expect(cw.commandCalls(GetMetricStatisticsCommand, { Namespace: 'AWS/SQS' })).toHaveLength(2);
       expect(
         cw.commandCalls(PutMetricDataCommand).map(({ args }) => args[0].input.MetricData?.[0]),
       ).toEqual(
@@ -259,8 +389,14 @@ describe('起動と滞留の見守り', () => {
     });
 
     it('SNS送信に失敗してもヘルスを更新し、次回のチェックで再試行する', async () => {
-      vi.mocked(alert.operationalAlert).mockRejectedValueOnce(new Error('SNS unavailable'));
-      await expect(watchdog(now)).rejects.toThrow('WATCHDOG_FAILED');
+      vi.mocked(alert.operationalAlert).mockRejectedValueOnce(
+        new Error('OPERATIONAL_ALERT_FAILED'),
+      );
+      await expect(watchdog(now)).rejects.toMatchObject({
+        message: 'WATCHDOG_FAILED',
+        stage: 'runMissingAlert',
+        causeCode: 'OPERATIONAL_ALERT_FAILED',
+      });
       expect(cw.commandCalls(PutMetricDataCommand)[0]?.args[0].input.MetricData?.[0]?.Value).toBe(
         0,
       );

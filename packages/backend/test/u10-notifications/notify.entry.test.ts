@@ -85,6 +85,13 @@ describe('通知の入口とキュー応答', () => {
     await handler({ operation });
     expect(spy).toHaveBeenCalled();
   });
+  it('ステージングの追加監視をWatchdogと独立して起動する', async () => {
+    const check = vi.spyOn(ops, 'checkStagingHealth').mockResolvedValue();
+    const watchdog = vi.spyOn(ops, 'watchdog');
+    await handler({ operation: 'stagingHealth' });
+    expect(check).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+    expect(watchdog).not.toHaveBeenCalled();
+  });
   it('月次の完了確認が2日にずれても対象は前月末', async () => {
     const check = vi.spyOn(ops, 'checkCompletion').mockResolvedValue();
     const scheduledTime = '2027-02-01T15:03:00Z';
@@ -114,6 +121,7 @@ describe('通知の入口とキュー応答', () => {
         scheduledTime: 'not-a-date',
       }),
     ).rejects.toThrow('NOTIFY_ENTRY_FAILED');
+    expect(alerts.operationalAlert).toHaveBeenCalledExactlyOnceWith('notify', 'invalid');
     expect(log).toHaveBeenCalledWith(
       expect.objectContaining({
         event: 'NOTIFY_ENTRY_DIAGNOSTIC',

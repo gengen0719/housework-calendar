@@ -26,7 +26,7 @@ export function MonthConfirmDialog({ preview, busy = false, onConfirm, onCancel 
   return (
     <Dialog
       open
-      onClose={onCancel}
+      onClose={busy ? undefined : onCancel}
       aria-labelledby="month-confirm-heading"
       data-testid="month-confirm-dialog"
     >
@@ -49,7 +49,12 @@ export function MonthConfirmDialog({ preview, busy = false, onConfirm, onCancel 
         >
           {STATUS_CONFIRM_BUTTON}
         </Button>
-        <Button variant="outlined" onClick={onCancel} data-testid="month-confirm-cancel-button">
+        <Button
+          variant="outlined"
+          disabled={busy}
+          onClick={onCancel}
+          data-testid="month-confirm-cancel-button"
+        >
           {STATUS_CANCEL_BUTTON}
         </Button>
       </DialogActions>

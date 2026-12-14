@@ -91,6 +91,20 @@ export const theme = createTheme({
     fontSize: 16,
   },
   components: {
+    MuiFormControlLabel: { styleOverrides: { root: touchHeight } },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          overflowWrap: 'anywhere',
+          '@media (max-width: 599px)': {
+            margin: 12,
+            maxHeight: 'calc(100% - 24px)',
+            '&.MuiDialog-paperFullWidth': { width: 'calc(100% - 24px)' },
+          },
+        },
+      },
+    },
+    MuiDialogActions: { styleOverrides: { root: { padding: 12, flexWrap: 'wrap', rowGap: 8 } } },
     MuiButton: {
       styleOverrides: {
         root: {

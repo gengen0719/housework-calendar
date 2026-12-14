@@ -51,10 +51,13 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(row.Properties).not.toHaveProperty('TimeToLiveSpecification');
     expect(row.DeletionPolicy).toBe(env === 'production' ? 'Retain' : 'Delete');
   });
-  it('バックアップだけ有効でLINEとSQSを無効に保つ', () => {
+  it('バックアップだけ有効でLINEと通知SQSを無効に保つ', () => {
     expect(variables('notify').BACKUPS_ENABLED).toBe('true');
     expect(variables('notify').NOTIFICATIONS_ENABLED).toBe('false');
-    expect(resources('AWS::Lambda::EventSourceMapping')[0]![1].Properties.Enabled).toBe(false);
+    expect(
+      resources('AWS::Lambda::EventSourceMapping').find(([id]) => id.includes('NotifyFunction'))![1]
+        .Properties.Enabled,
+    ).toBe(false);
   });
   it('Backupの予定だけ有効', () => {
     for (const [id, row] of resources('AWS::Scheduler::Schedule'))
@@ -75,7 +78,7 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(subscription.Protocol).toBe('email');
     expect(subscription.Endpoint).toBe(FAKE_NOTIFICATION_EMAIL);
     for (const [id, row] of resources('AWS::CloudWatch::Alarm')) {
-      expect(row.Properties.ActionsEnabled).toBe(!id.includes('QueueAge'));
+      expect(row.Properties.ActionsEnabled).toBe(!/(QueueAge|NotifyHealth)/.test(id));
       expect(row.Properties.AlarmActions).toHaveLength(1);
     }
   });
@@ -85,10 +88,13 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(variables('notify')).toHaveProperty('ADJUSTMENTS_ARN');
     expect(variables('line')).not.toHaveProperty('ADJUSTMENTS_TABLE');
   });
-  it('Lambdaと有料警報を増やさず予定を6つにする', () => {
-    app().resourceCountIs('AWS::Lambda::Function', 6);
-    app().resourceCountIs('AWS::Scheduler::Schedule', 6);
-    app().resourceCountIs('AWS::CloudWatch::Alarm', 5);
+  it('購読時は家族廃止のDLQも監視する', () => {
+    app().resourceCountIs('AWS::Lambda::Function', 7);
+    app().resourceCountIs('AWS::Scheduler::Schedule', 7);
+    app().resourceCountIs('AWS::CloudWatch::Alarm', 7);
+    expect(
+      resources('AWS::CloudWatch::Alarm').some(([id]) => id.includes('FamilyDeletionDeadLetters')),
+    ).toBe(true);
   });
   it('調整権限にScan/Updateやワイルドカード表を追加しない', () => {
     const policies = resources('AWS::IAM::Policy');
@@ -128,4 +134,35 @@ describe('調整表と通知に依存しないバックアップ', () => {
         new App({ context: { ...base, ...activation, stagingNotificationEstimatedJpy: 101 } }),
       ),
     ).toThrow());
+});
+
+describe('家族の廃止', () => {
+  it.each(['staging', 'production'])('%s では定期実行せず専用SQSから1件ずつ処理する', (env) => {
+    const data = templates[`Housework-${env}-Data`]!;
+    const appStack = templates[`Housework-${env}-App`]!;
+    expect(JSON.stringify(data.toJSON())).not.toContain('pending-deletions');
+    appStack.resourceCountIs('AWS::Events::Rule', 0);
+    const queues = appStack.findResources('AWS::SQS::Queue');
+    const queue = Object.keys(queues).find((id) => id.startsWith('FamilyDeletionQueue'))!;
+    const dlq = Object.keys(queues).find((id) => id.startsWith('FamilyDeletionDLQ'))!;
+    expect(queues[dlq]!.Properties.MessageRetentionPeriod).toBe(1209600);
+    expect(queues[queue]!.Properties).toMatchObject({
+      DelaySeconds: 90,
+      VisibilityTimeout: 660,
+      RedrivePolicy: { deadLetterTargetArn: { 'Fn::GetAtt': [dlq, 'Arn'] }, maxReceiveCount: 10 },
+    });
+    appStack.hasResourceProperties('AWS::Lambda::Function', {
+      Timeout: 30,
+      Environment: { Variables: { ENTRY: 'api', FAMILY_DELETION_QUEUE_URL: { Ref: queue } } },
+    });
+    const worker = Object.keys(appStack.findResources('AWS::Lambda::Function')).find((id) =>
+      id.startsWith('FamilyPurge'),
+    )!;
+    appStack.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+      FunctionName: { Ref: worker },
+      EventSourceArn: { 'Fn::GetAtt': [queue, 'Arn'] },
+      Enabled: true,
+      BatchSize: 1,
+    });
+  });
 });
