@@ -200,6 +200,24 @@ Issuer、Audience、Subject は CDK に定義しています。AWS アカウン�
 
 接続を環境に付けて公開し、新しいタスクで `aws sts get-caller-identity` と `aws cloudformation list-stack-resources --region ap-northeast-1 --stack-name Housework-staging-App` を実行します。必要に応じて接続のエイリアスを `AWS_PROFILE` に指定します。production のスタックに対する同じ操作が拒否されることも確認します。
 
+### Devin から同じ staging ロールを使う
+
+標準の Devin（発行元 `https://app.devin.ai`）では、[Cognition の AWS 設定](https://github.com/CognitionAI/actions/tree/main/setup-aws-oidc)の既定値を使います。信頼ポリシーは `aud` が `sts.amazonaws.com`、`sub` が `org_id:<組織ID>` に完全一致するセッションに限り、上記と同じ読み取り権限を付与します。独自ドメインの Devin Enterprise は発行元が異なるため、この設定の対象外です。
+
+1. Devin の **Settings → General** で Organization ID を確認します。AWS アカウント `160885291636` に `app.devin.ai` の IAM OIDC プロバイダーがすでにある場合は、重複作成を避けるため先に管理方法を確認してください。
+2. GitHub Actions のリポジトリ変数 `STAGING_DEVIN_ORG_ID` に `org_id:` を除いた ID を設定し、`main` から **Deploy staging** を実行します。手元から staging を反映する場合も `-c stagingDevinOrgId=<組織ID>` を渡します。未設定または空で再デプロイすると Devin の信頼設定とプロバイダーが削除され、Codex の接続は維持されます。
+3. Devin の環境 Blueprint の `initialize` に次の設定を追加します。
+
+```yaml
+initialize:
+  - uses: github.com/CognitionAI/actions/setup-aws-oidc@main
+    with:
+      role-arn: 'arn:aws:iam::160885291636:role/housework-calendar-codex-staging-read-only'
+      region: 'ap-northeast-1'
+```
+
+新しい Devin セッションで `aws sts get-caller-identity` を実行し、ロール名を確認します。上記の Codex と同じ手順で staging を参照でき、production が拒否されることを確認します。
+
 ## 画面のビルド
 
 `VITE_LIFF_ID`（必須）と `VITE_LINE_OA_ID`（任意）は、公開してよい値です。CI では GitHub の変数から入れます。

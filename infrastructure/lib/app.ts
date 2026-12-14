@@ -45,6 +45,11 @@ export function buildApp(app: App = new App()): App {
     );
   }
 
+  const devinOrgId = optionalContextString(app, 'stagingDevinOrgId');
+  if (devinOrgId !== undefined && !/^[a-zA-Z0-9_-]+$/.test(devinOrgId)) {
+    throw new Error('stagingDevinOrgId には Devin の組織 ID だけを指定してください');
+  }
+
   const rawConcurrency: unknown = app.node.tryGetContext('reservedConcurrency');
   const reservedConcurrency =
     rawConcurrency === undefined || rawConcurrency === '' ? undefined : Number(rawConcurrency);
@@ -83,6 +88,7 @@ export function buildApp(app: App = new App()): App {
     const application = new AppStack(app, `Housework-${envName}-App`, {
       env,
       envName,
+      devinOrgId: envName === 'staging' ? devinOrgId : undefined,
       users: data.users,
       families: data.families,
       processedLineEvents: data.processedLineEvents,
