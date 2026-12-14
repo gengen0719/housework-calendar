@@ -20,6 +20,14 @@
 
 リージョンは東京（`ap-northeast-1`）です。環境はステージング（`staging`）と本番（`production`）の 2 つで、同じ AWS アカウントの中に別のスタックで置きます。
 
+### ブラウザでのセッショントークンの扱い
+
+`POST /v1/sessions` は LINE の ID トークンを検証し、1 時間有効なアプリ独自の JWT を `Cache-Control: no-store` 付きで返します。画面は JWT を `useRef` に保持し、API 呼び出しの `Authorization: Bearer` ヘッダーで送ります。ページの再読み込みに備えて JWT を `localStorage` などに保存することは避けてください。Web Storage にある値は同一オリジンで実行される JavaScript から読めます。メモリ保持でも、XSS が成立すると認証済みの通信を悪用されるおそれがあります。
+
+LINE の ID トークンは別の認証情報です。現在の LIFF SDK（2.31.2）はこれを LINE アプリ内では `sessionStorage`、外部ブラウザでは `localStorage` に保持します。XSS で有効な ID トークンが漏れると、アプリのセッションを再発行されるおそれがあります。
+
+アプリのセッションをサーバー発行の `HttpOnly; Secure; SameSite` Cookie に移すと、JavaScript による Cookie の値の直接読み取りを防げます。Cookie の自動送信に対する CSRF 対策と、XSS 対策は引き続き必要です。LINE の ID トークンの保存とセッション発行の経路もあわせて見直してください。
+
 ## 最初にやること（作り手が 1 回だけ）
 
 秘密の情報（チャネルシークレット、トークン、鍵）は、リポジトリには絶対に置きません。AWS のパラメータストアにだけ入れます。AWS の操作に使う権限は、手元の AWS CLI のプロファイルを使います。
