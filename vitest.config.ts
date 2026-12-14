@@ -38,6 +38,8 @@ export default defineConfig({
           name: 'infrastructure',
           root: './infrastructure',
           environment: 'node',
+          // CDK synthesis bundles Lambda code during some tests.
+          testTimeout: 15_000,
           include: ['test/**/*.{test,spec}.ts'],
         },
       },

@@ -184,7 +184,7 @@ describe('U7 CDK: 数と設定が U7 の前後で変わらない（NFR1.31）', 
   });
 
   it('アラームは U6 のまま 0 件（U7 で新しいアラームを足していない）', () => {
-    t('Housework-staging-App').resourceCountIs('AWS::CloudWatch::Alarm', 5);
+    t('Housework-staging-App').resourceCountIs('AWS::CloudWatch::Alarm', 6);
     t('Housework-production-App').resourceCountIs('AWS::CloudWatch::Alarm', 5);
   });
 

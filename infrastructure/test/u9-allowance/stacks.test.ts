@@ -122,7 +122,7 @@ describe('U9 はインフラを増やさない', () => {
     t().resourceCountIs('AWS::Lambda::Function', 7);
     t().resourceCountIs('AWS::Logs::LogGroup', 5);
     t().resourceCountIs('AWS::Logs::MetricFilter', 1);
-    t().resourceCountIs('AWS::CloudWatch::Alarm', 5);
+    t().resourceCountIs('AWS::CloudWatch::Alarm', 6);
   });
   it('ログは30日保管', () => {
     for (const r of Object.values(t().findResources('AWS::Logs::LogGroup')))

@@ -1,5 +1,6 @@
 import type { SQSEvent, SQSBatchResponse } from 'aws-lambda';
 import {
+  COMPLETION_CHECK_DELAY_MS,
   parseTrigger,
   fromScheduledTime,
   configuredScheduledTime,
@@ -16,6 +17,9 @@ import { operationalAlert } from '../services/operationalAlertService';
 import {
   operationalKey,
   watchdog,
+  checkCompletion,
+  checkStagingHealth,
+  auditCompletionChecks,
   WatchdogFailure,
   cleanup,
   backup,
@@ -43,8 +47,15 @@ export async function handler(event: unknown): Promise<SQSBatchResponse | void> 
   }
   if (process.env.NOTIFICATIONS_ENABLED !== 'true') throw new Error('NOTIFICATIONS_DISABLED');
   let operation = 'unknown';
-  let stage: TriggerStage | 'input' | 'environment' | 'operationalKey' | 'watchdog' | 'cleanup' =
-    'input';
+  let stage:
+    | TriggerStage
+    | 'input'
+    | 'environment'
+    | 'operationalKey'
+    | 'watchdog'
+    | 'cleanup'
+    | 'stagingHealth'
+    | 'checkCompletion' = 'input';
   let kind: 'dailyReminder' | 'monthlySummary' | undefined;
   let targetDate: string | undefined;
   try {
@@ -84,24 +95,53 @@ export async function handler(event: unknown): Promise<SQSBatchResponse | void> 
       await watchdog(Date.now());
       return;
     }
+    if (input.operation === 'stagingHealth' && process.env.ENV === 'staging') {
+      operation = stage = 'stagingHealth';
+      const scheduledAt =
+        typeof input.scheduledTime === 'string' ? Date.parse(input.scheduledTime) : Number.NaN;
+      if (!Number.isFinite(scheduledAt)) throw new Error('INVALID_EVENT');
+      await checkStagingHealth(scheduledAt);
+      return;
+    }
     if (input.operation === 'cleanup') {
       operation = stage = 'cleanup';
       await cleanup(Date.now());
+      if (input.scheduledTime !== undefined) {
+        const cleanupAt =
+          typeof input.scheduledTime === 'string' ? Date.parse(input.scheduledTime) : Number.NaN;
+        if (!Number.isFinite(cleanupAt)) throw new Error('INVALID_EVENT');
+        await auditCompletionChecks(cleanupAt);
+      }
       return;
     }
     if (input.kind === 'dailyReminder' || input.kind === 'monthlySummary') kind = input.kind;
-    operation = input.operation === 'scheduled' ? 'scheduled' : 'direct';
     let trigger;
-    if (input.operation === 'scheduled') {
+    if (input.operation === 'scheduled' || input.operation === 'checkCompletion') {
+      operation = input.operation;
       if (
         Object.keys(input).sort().join(',') !== 'kind,operation,scheduledTime' ||
         (input.kind !== 'dailyReminder' && input.kind !== 'monthlySummary') ||
         typeof input.scheduledTime !== 'string'
       )
         throw new Error('INVALID_EVENT');
+      if (operation === 'checkCompletion') {
+        stage = 'checkCompletion';
+        const checkAt = Date.parse(input.scheduledTime);
+        if (!Number.isFinite(checkAt)) throw new Error('INVALID_EVENT');
+        const checkTrigger = fromScheduledTime(
+          input.kind,
+          new Date(checkAt - COMPLETION_CHECK_DELAY_MS).toISOString(),
+        );
+        if (checkTrigger) {
+          targetDate = checkTrigger.targetDate;
+          await checkCompletion(checkTrigger, checkAt);
+        }
+        return;
+      }
       trigger = fromScheduledTime(input.kind, input.scheduledTime);
       if (!trigger) return;
     } else {
+      operation = 'direct';
       const direct = parseTrigger(input);
       trigger = { ...direct, scheduledAt: Date.parse(configuredScheduledTime(direct)) };
     }
@@ -125,7 +165,10 @@ export async function handler(event: unknown): Promise<SQSBatchResponse | void> 
         ? { watchdogStage: error.stage, causeCode: error.causeCode }
         : {}),
     });
-    await operationalAlert('notify', operation === 'watchdog' ? 'internal' : 'invalid');
+    await operationalAlert(
+      'notify',
+      operation === 'watchdog' || operation === 'stagingHealth' ? 'internal' : 'invalid',
+    );
     throw new Error('NOTIFY_ENTRY_FAILED');
   }
 }

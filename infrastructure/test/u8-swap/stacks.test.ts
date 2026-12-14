@@ -172,7 +172,7 @@ describe('U8 CDK: 数と設定が U8 の前後で変わらない（NFR1.33）', 
     t('Housework-staging-App').resourceCountIs('AWS::Lambda::Function', 7);
     t('Housework-staging-App').resourceCountIs('AWS::Logs::LogGroup', 5);
     t('Housework-staging-App').resourceCountIs('AWS::Logs::MetricFilter', 1);
-    t('Housework-staging-App').resourceCountIs('AWS::CloudWatch::Alarm', 5);
+    t('Housework-staging-App').resourceCountIs('AWS::CloudWatch::Alarm', 6);
     t('Housework-production-App').resourceCountIs('AWS::CloudWatch::Alarm', 5);
   });
 

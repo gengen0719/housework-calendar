@@ -16,6 +16,7 @@ import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/l
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { jstDateOf, type NotificationTrigger } from '@housework/shared';
 import { docClient } from '../lib/dynamoClient';
+import { logger } from '../lib/logger';
 import { failureCode } from '../lib/notificationFailure';
 import { requireEnv } from '../lib/config';
 import {
@@ -27,7 +28,11 @@ import {
 import { listPayloads, deletePayload } from '../repositories/notificationPayloadRepository';
 import { stagingHealthy } from './stagingHealth';
 import { operationalAlert } from './operationalAlertService';
-import { configuredScheduledTime, fromScheduledTime } from './notificationTime';
+import {
+  COMPLETION_CHECK_DELAY_MS,
+  configuredScheduledTime,
+  fromScheduledTime,
+} from './notificationTime';
 const cw = new CloudWatchClient({ maxAttempts: 1 });
 const db = new DynamoDBClient({ maxAttempts: 1 });
 const ssm = new SSMClient({ maxAttempts: 1 });
@@ -66,8 +71,11 @@ export async function queueAge(now: number): Promise<number> {
   );
   return Math.max(0, ...(r.Datapoints ?? []).map((p) => p.Maximum ?? 0));
 }
-async function alertRunMissing(trigger: NotificationTrigger): Promise<void> {
-  const Key = { pk: `OPS#runMissing#${trigger.kind}#${trigger.targetDate}`, sk: 'META' };
+async function alertMissing(
+  trigger: NotificationTrigger,
+  reason: 'runMissing' | 'completionCheckMissing' = 'runMissing',
+): Promise<void> {
+  const Key = { pk: `OPS#${reason}#${trigger.kind}#${trigger.targetDate}`, sk: 'META' };
   const TableName = dispatchTable();
   const attempt = randomUUID();
   const now = Date.now();
@@ -99,7 +107,7 @@ async function alertRunMissing(trigger: NotificationTrigger): Promise<void> {
     ExpressionAttributeValues: { ':attempt': attempt },
   };
   try {
-    await operationalAlert('notify', 'runMissing', trigger);
+    await operationalAlert('notify', reason, trigger);
   } catch (error) {
     await docClient.send(new DeleteCommand(owned), options());
     throw error;
@@ -109,6 +117,63 @@ async function alertRunMissing(trigger: NotificationTrigger): Promise<void> {
     new UpdateCommand({ ...owned, UpdateExpression: 'REMOVE leaseUntil, attempt' }),
     options(),
   );
+}
+
+function completionCheckKey(trigger: NotificationTrigger, checkAt: number) {
+  return { pk: `OPS#completionCheck#${trigger.kind}#${checkAt}`, sk: 'META' };
+}
+
+export async function checkCompletion(
+  trigger: NotificationTrigger,
+  checkAt: number,
+): Promise<void> {
+  const run = await getRun(trigger);
+  const complete = !!run && run.enumerationDone && run.completed >= run.expected;
+  if (!complete) await alertMissing(trigger);
+  await docClient.send(
+    new PutCommand({
+      TableName: dispatchTable(),
+      Item: {
+        ...completionCheckKey(trigger, checkAt),
+        ttl: Math.floor(checkAt / 1000) + 7 * 86400,
+      },
+    }),
+    options(),
+  );
+  logger.info({
+    event: 'NOTIFY_COMPLETION_CHECK',
+    kind: trigger.kind,
+    targetDate: trigger.targetDate,
+    outcome: complete ? 'complete' : 'incomplete',
+  });
+}
+
+export async function auditCompletionChecks(cleanupAt: number): Promise<void> {
+  // 予定から最大15分のScheduler再試行とLambda実行の猶予を確保する。
+  const end = cleanupAt - 20 * 60_000;
+  const start = end - 60 * 60_000;
+  for (const kind of ['dailyReminder', 'monthlySummary'] as const) {
+    // 月次通知の対象日は配信日の前日（前月末）。
+    const offset = COMPLETION_CHECK_DELAY_MS + (kind === 'monthlySummary' ? 86_400_000 : 0);
+    const targetDates = new Set(
+      [start, end].map((instant) => jstDateOf(new Date(instant - offset))),
+    );
+    for (const targetDate of targetDates) {
+      const scheduled = fromScheduledTime(kind, configuredScheduledTime({ kind, targetDate }));
+      if (!scheduled) continue;
+      const checkAt = scheduled.scheduledAt + COMPLETION_CHECK_DELAY_MS;
+      if (checkAt <= start || checkAt > end) continue;
+      const result = await docClient.send(
+        new GetCommand({
+          TableName: dispatchTable(),
+          Key: completionCheckKey(scheduled, checkAt),
+          ConsistentRead: true,
+        }),
+        options(),
+      );
+      if (!result.Item) await alertMissing(scheduled, 'completionCheckMissing');
+    }
+  }
 }
 
 type WatchdogStage =
@@ -148,6 +213,29 @@ async function missingRuns(now: number): Promise<NotificationTrigger[]> {
   return missing;
 }
 
+async function publishNotifyHealth(now: number, healthy: boolean): Promise<void> {
+  await cw.send(
+    new PutMetricDataCommand({
+      Namespace: `Housework/${requireEnv('ENV')}`,
+      MetricData: [
+        {
+          MetricName: 'NotifyHealth',
+          Value: healthy ? 1 : 0,
+          Unit: 'Count',
+          Timestamp: new Date(now),
+        },
+      ],
+    }),
+    options(),
+  );
+}
+
+export async function checkStagingHealth(scheduledAt: number): Promise<void> {
+  // 起動が遅れても、予定時刻の1分前で集計窓を閉じる。
+  const healthy = await stagingHealthy(cw, scheduledAt - 60_000);
+  await publishNotifyHealth(scheduledAt, healthy);
+}
+
 export async function watchdog(now: number): Promise<boolean> {
   let stage: WatchdogStage = 'queueAge';
   try {
@@ -163,7 +251,7 @@ export async function watchdog(now: number): Promise<boolean> {
     let alertFailure: WatchdogFailure | undefined;
     for (const trigger of missing) {
       try {
-        await alertRunMissing(trigger);
+        await alertMissing(trigger);
       } catch (error) {
         alertFailure ??= new WatchdogFailure('runMissingAlert', error);
       }
@@ -171,20 +259,7 @@ export async function watchdog(now: number): Promise<boolean> {
     stage = 'stagingHealth';
     if (!(await stagingHealthy(cw, now))) healthy = false;
     stage = 'putMetricData';
-    await cw.send(
-      new PutMetricDataCommand({
-        Namespace: `Housework/${requireEnv('ENV')}`,
-        MetricData: [
-          {
-            MetricName: 'NotifyHealth',
-            Value: healthy ? 1 : 0,
-            Unit: 'Count',
-            Timestamp: new Date(now),
-          },
-        ],
-      }),
-      options(),
-    );
+    await publishNotifyHealth(now, healthy);
     if (alertFailure) throw alertFailure;
     return healthy;
   } catch (error) {

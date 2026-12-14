@@ -26,6 +26,13 @@ function scheduleCron(time: string, dayOfMonth: string): string {
   return `cron(${minute} ${hour} ${dayOfMonth} * ? *)`;
 }
 
+function completionCron(time: string, monthly = false): string {
+  const [hour, minute] = time.split(':').map(Number);
+  const minutes = hour! * 60 + minute! + 5;
+  const day = monthly ? (minutes >= 1440 ? '2' : '1') : '*';
+  return `cron(${minutes % 60} ${Math.floor(minutes / 60) % 24} ${day} * ? *)`;
+}
+
 interface Props extends AppStackProps {
   familyDeletionDlq: sqs.IQueue;
   api: nodejs.NodejsFunction;
@@ -39,6 +46,7 @@ export class NotificationConstruct extends Construct {
     const stack = Stack.of(this),
       env = props.envName,
       enabled = props.notificationsEnabled ?? false,
+      scheduledCompletionChecks = env === 'staging',
       backupsEnabled = props.backupsEnabled ?? enabled;
     if (
       (enabled || backupsEnabled) &&
@@ -272,10 +280,39 @@ export class NotificationConstruct extends Construct {
           scheduledTime: '<aws.scheduler.scheduled-time>',
         },
       ],
-      ['Watchdog', 'rate(1 minute)', { operation: 'watchdog' }],
-      ['Cleanup', 'cron(0 * * * ? *)', { operation: 'cleanup' }],
+      [
+        'Cleanup',
+        'cron(0 * * * ? *)',
+        {
+          operation: 'cleanup',
+          ...(scheduledCompletionChecks && { scheduledTime: '<aws.scheduler.scheduled-time>' }),
+        },
+      ],
       ['Backup', 'cron(0 3 * * ? *)', { operation: 'backup' }],
     ];
+    if (scheduledCompletionChecks) {
+      // 集計窓の終了から1分空けてCloudWatchへの反映を待つ。
+      schedules.push([
+        'StagingHealth',
+        'cron(1/5 * * * ? *)',
+        { operation: 'stagingHealth', scheduledTime: '<aws.scheduler.scheduled-time>' },
+      ]);
+      for (const [name, time, kind] of [
+        ['DailyCompletion', dailyTime, 'dailyReminder'],
+        ['MonthlyCompletion', monthlyTime, 'monthlySummary'],
+      ] as const)
+        schedules.push([
+          name,
+          completionCron(time, kind === 'monthlySummary'),
+          {
+            operation: 'checkCompletion',
+            kind,
+            scheduledTime: '<aws.scheduler.scheduled-time>',
+          },
+        ]);
+    } else {
+      schedules.push(['Watchdog', 'rate(1 minute)', { operation: 'watchdog' }]);
+    }
     for (const [name, expression, input] of schedules)
       new scheduler.CfnSchedule(this, name, {
         scheduleExpression: expression,
@@ -296,22 +333,21 @@ export class NotificationConstruct extends Construct {
       threshold: number,
       missing: cw.TreatMissingData,
       comparison = cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      actionsEnabled = enabled || backupsEnabled,
     ) => {
       const a = new cw.Alarm(this, name, {
         metric,
         threshold,
         alarmDescription:
           env === 'staging' && name === 'NotifyHealth'
-            ? 'Check notify logs for STAGING_HEALTH_BREACH, STAGING_HEALTH_READ_FAILED, queue backlog or incomplete runs. See docs/notification-runbook.md'
+            ? 'Check notify logs for STAGING_HEALTH_BREACH or STAGING_HEALTH_READ_FAILED. See docs/notification-runbook.md'
             : undefined,
         evaluationPeriods: 1,
         datapointsToAlarm: 1,
         treatMissingData: missing,
         comparisonOperator: comparison,
         // backup-onlyでは外向き通知の欠測を警報にしない。実行障害/DLQのメールは有効。
-        actionsEnabled:
-          name === 'FamilyDeletionDeadLetters' ||
-          (name === 'NotifyHealth' ? enabled : enabled || backupsEnabled),
+        actionsEnabled,
       });
       a.addAlarmAction(new actions.SnsAction(topic));
     };
@@ -326,6 +362,19 @@ export class NotificationConstruct extends Construct {
         1,
         cw.TreatMissingData.NOT_BREACHING,
       );
+    if (scheduledCompletionChecks) {
+      alarm(
+        'QueueAge',
+        queue.metricApproximateAgeOfOldestMessage({
+          period: Duration.minutes(1),
+          statistic: 'Maximum',
+        }),
+        120,
+        cw.TreatMissingData.NOT_BREACHING,
+        cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        enabled,
+      );
+    }
     alarm(
       'NotifyHealth',
       new cw.Metric({
@@ -337,6 +386,7 @@ export class NotificationConstruct extends Construct {
       1,
       cw.TreatMissingData.BREACHING,
       cw.ComparisonOperator.LESS_THAN_THRESHOLD,
+      enabled,
     );
     if (props.notificationEmail)
       alarm(
@@ -347,6 +397,8 @@ export class NotificationConstruct extends Construct {
         }),
         1,
         cw.TreatMissingData.NOT_BREACHING,
+        cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        true,
       );
     alarm(
       'DeadLetters',

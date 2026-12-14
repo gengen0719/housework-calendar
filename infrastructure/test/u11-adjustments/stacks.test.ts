@@ -78,7 +78,7 @@ describe('調整表と通知に依存しないバックアップ', () => {
     expect(subscription.Protocol).toBe('email');
     expect(subscription.Endpoint).toBe(FAKE_NOTIFICATION_EMAIL);
     for (const [id, row] of resources('AWS::CloudWatch::Alarm')) {
-      expect(row.Properties.ActionsEnabled).toBe(!id.includes('NotifyHealth'));
+      expect(row.Properties.ActionsEnabled).toBe(!/(QueueAge|NotifyHealth)/.test(id));
       expect(row.Properties.AlarmActions).toHaveLength(1);
     }
   });
@@ -90,8 +90,8 @@ describe('調整表と通知に依存しないバックアップ', () => {
   });
   it('購読時は家族廃止のDLQも監視する', () => {
     app().resourceCountIs('AWS::Lambda::Function', 7);
-    app().resourceCountIs('AWS::Scheduler::Schedule', 5);
-    app().resourceCountIs('AWS::CloudWatch::Alarm', 6);
+    app().resourceCountIs('AWS::Scheduler::Schedule', 7);
+    app().resourceCountIs('AWS::CloudWatch::Alarm', 7);
     expect(
       resources('AWS::CloudWatch::Alarm').some(([id]) => id.includes('FamilyDeletionDeadLetters')),
     ).toBe(true);
@@ -121,9 +121,13 @@ describe('調整表と通知に依存しないバックアップ', () => {
     'stagingNotificationEmail',
     'stagingNotificationChecksPassed',
     'stagingNotificationBudgetVerified',
-  ])('%s未確認ではbackup有効化を拒否', (key) => {
-    expect(() => buildApp(new App({ context: { ...base, ...activation, [key]: '' } }))).toThrow();
-  });
+  ])(
+    '%s未確認ではbackup有効化を拒否',
+    (key) => {
+      expect(() => buildApp(new App({ context: { ...base, ...activation, [key]: '' } }))).toThrow();
+    },
+    15_000,
+  );
   it('100円超の合算費用では有効化を拒否', () =>
     expect(() =>
       buildApp(

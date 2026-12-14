@@ -24,6 +24,7 @@ export type NotificationReason =
   | 'attempts'
   | 'deadline'
   | 'runMissing'
+  | 'completionCheckMissing'
   | 'queueAge'
   | 'cleanup'
   | 'backup'
