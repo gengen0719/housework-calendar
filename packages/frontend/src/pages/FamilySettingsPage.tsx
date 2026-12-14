@@ -273,7 +273,7 @@ function NfcSection() {
       {url ? (
         <>
           <Typography variant="body2">
-            どのタグにも同じURLを書き込めます。子供が開くと、今日の担当が全部で1件なら自動で完了し、複数なら選んで記録できます。
+            子供が開くと、今日の担当が全部で1件なら自動で完了し、複数なら選んで記録できます。一つのNFCタグをみんなで共有できます。
           </Typography>
           <Typography
             sx={{
