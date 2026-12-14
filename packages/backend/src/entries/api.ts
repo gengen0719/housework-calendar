@@ -28,7 +28,7 @@ import { previewInvitation } from '../handlers/invitation/preview';
 import { changeDutyChild } from '../handlers/calendar/changeDutyChild';
 import { changeDutyStatus } from '../handlers/calendar/changeDutyStatus';
 import { confirmMonth, unconfirmMonth } from '../handlers/calendar/confirmMonth';
-import { recordDuty } from '../handlers/calendar/recordDuty';
+import { getTodayDuties, recordDuty } from '../handlers/calendar/recordDuty';
 import { getAssignment } from '../handlers/calendar/getAssignment';
 import { getCalendar } from '../handlers/calendar/getCalendar';
 import { saveAssignment } from '../handlers/calendar/saveAssignment';
@@ -81,6 +81,19 @@ interface RouteResult {
 }
 
 export type Route = (input: RouteInput) => Promise<RouteResult>;
+
+function recordRoute(todayOnly: boolean): Route {
+  return async ({ event, config, now, params }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    return {
+      status: 200,
+      body: await recordDuty(auth, params.dutyId ?? '', () => readJsonBody(event), {
+        now,
+        todayOnly,
+      }),
+    };
+  };
+}
 
 /** 本文を JSON に読む。壊れていたら 400。 */
 function parseJsonBody(event: APIGatewayProxyEventV2): unknown {
@@ -222,14 +235,12 @@ export const routes: Record<string, Route> = {
       body: await changeDutyChild(auth, params.dutyId ?? '', () => readJsonBody(event), { now }),
     };
   },
-  // U6: 画面から担当を記録する（子供本人だけ。本文は担当の 404 のあとで読む）
-  'POST /v1/duties/:dutyId/record': async ({ event, config, now, params }) => {
+  'GET /v1/duties/today': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
-    return {
-      status: 200,
-      body: await recordDuty(auth, params.dutyId ?? '', () => readJsonBody(event), { now }),
-    };
+    return { status: 200, body: await getTodayDuties(auth, now), headers: NO_STORE_HEADERS };
   },
+  'POST /v1/duties/:dutyId/record': recordRoute(false),
+  'POST /v1/duties/today/:dutyId/record': recordRoute(true),
   // U7: 管理者が担当の状態を直す（本文の形は担当の探索より先に確かめる）と、月の確定・取り消し（本文は読まない）
   'POST /v1/duties/:dutyId/status': async ({ event, config, now, params }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);

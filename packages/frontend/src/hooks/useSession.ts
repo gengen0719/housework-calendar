@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Me, MeFamily, Reason } from '@housework/shared';
 import { ApiFailure, createFamily as postFamily, createSession, getMe } from '../api/client';
 import { removeInvitationParam, readInvitationParam } from '../invitation/readInvitationParam';
+import { consumeCompletionAction } from '../liff/completionLink';
 import { ensureReady, getIdToken, LoginRedirect } from '../liff/liffClient';
 
 export type SessionState =
@@ -35,6 +36,7 @@ export function useSession() {
   const [state, setState] = useState<SessionState>({ kind: 'loading' });
   // 招待の印。メモリ（状態）にだけ持ち、ブラウザの保存場所には書かない（NFR4.18）
   const [invitation, setInvitation] = useState<string | undefined>(undefined);
+  const [completing, setCompleting] = useState(false);
   const tokenRef = useRef<string | undefined>(undefined);
   // 家族を作る操作ごとの識別子。通信の失敗で送り直すときは同じ値を使う（BR2.8）
   const pendingKeyRef = useRef<{ name: string; key: string } | undefined>(undefined);
@@ -42,6 +44,7 @@ export function useSession() {
   const issueSession = useCallback(async () => {
     const idToken = await getIdToken();
     // LINE ログインへ移る場合は、戻ってきた URL に印が要るので、ここまで外さない
+    if (consumeCompletionAction()) setCompleting(true);
     removeInvitationParam();
     const session = await createSession(idToken);
     tokenRef.current = session.sessionToken;
@@ -144,6 +147,8 @@ export function useSession() {
     createFamily,
     authorized,
     invitation,
+    completing,
+    closeCompletion: () => setCompleting(false),
     closeInvitation,
     joined,
   };
