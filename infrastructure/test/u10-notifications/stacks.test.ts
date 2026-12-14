@@ -97,17 +97,23 @@ describe('通知の配備構成', () => {
     });
   });
   it('ステージングではSQS滞留を1分周期で直接監視する', () => {
-    app().hasResourceProperties('AWS::CloudWatch::Alarm', {
-      Namespace: 'AWS/SQS',
-      MetricName: 'ApproximateAgeOfOldestMessage',
-      Period: 60,
-      Statistic: 'Maximum',
-      Threshold: 120,
-      TreatMissingData: 'notBreaching',
-    });
+    expect(resources('AWS::CloudWatch::Alarm')).toContainEqual(
+      expect.objectContaining({
+        Properties: expect.objectContaining({
+          Namespace: 'AWS/SQS',
+          MetricName: 'ApproximateAgeOfOldestMessage',
+          Period: 60,
+          Statistic: 'Maximum',
+          Threshold: 120,
+          TreatMissingData: 'notBreaching',
+        }),
+      }),
+    );
   });
   it('SNSは環境に1つ', () => app().resourceCountIs('AWS::SNS::Topic', 1));
-  it('アラームはステージングに6つ', () => app().resourceCountIs('AWS::CloudWatch::Alarm', 6));
+  it('アラームはステージングに6つ', () => {
+    expect(resources('AWS::CloudWatch::Alarm')).toHaveLength(6);
+  });
   it('追加監視はstagingのnotifyから同じスタックの関数とSNSだけを参照する', () => {
     app().hasResourceProperties('AWS::Scheduler::Schedule', {
       ScheduleExpression: 'cron(1/5 * * * ? *)',
