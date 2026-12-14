@@ -90,32 +90,6 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
         next={range && month < range.lastMonth ? next : undefined}
       />
       {notice && <Typography role="status">{notice}</Typography>}
-      {role === 'admin' && (
-        <Stack
-          direction="row"
-          useFlexGap
-          spacing={1}
-          sx={{ flexWrap: 'wrap', '& button': { flexGrow: 1, px: 1, fontSize: '0.9375rem' } }}
-        >
-          <Button
-            variant="outlined"
-            onClick={() => setListing(true)}
-            data-testid="allowance-adjustment-list"
-          >
-            加算・減額の一覧
-          </Button>
-          {state.kind === 'ready' && !state.value.confirmed && (
-            <Button
-              variant="contained"
-              disableElevation
-              onClick={() => setEditing(true)}
-              data-testid="allowance-adjustments"
-            >
-              加算・減額
-            </Button>
-          )}
-        </Stack>
-      )}
       {state.kind === 'loading' && <Typography role="status">読み込み中…</Typography>}
       {state.kind === 'error' && (
         <Stack role="alert" spacing={1}>
@@ -219,6 +193,35 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
             );
           })}
         </>
+      )}
+      {role === 'admin' && (
+        <Box
+          sx={{
+            display: 'grid',
+            gap: 1,
+            gridAutoFlow: 'column',
+            gridAutoColumns: 'minmax(0, 1fr)',
+            '& button': { minWidth: 0, px: 1, fontSize: '0.9375rem' },
+          }}
+        >
+          <Button
+            variant="outlined"
+            onClick={() => setListing(true)}
+            data-testid="allowance-adjustment-list"
+          >
+            加算・減額の一覧
+          </Button>
+          {state.kind === 'ready' && !state.value.confirmed && (
+            <Button
+              variant="contained"
+              disableElevation
+              onClick={() => setEditing(true)}
+              data-testid="allowance-adjustments"
+            >
+              加算・減額
+            </Button>
+          )}
+        </Box>
       )}
     </Stack>
   );
