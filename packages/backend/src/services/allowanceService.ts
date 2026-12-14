@@ -12,6 +12,7 @@
 import {
   ALLOWANCE_UNKNOWN_CHILD,
   ALLOWANCE_UNKNOWN_CHORE,
+  datesOfMonth,
   jstDateOf,
   monthOfDate,
   shiftMonth,
@@ -19,6 +20,7 @@ import {
   type AllowanceAdjustmentLine,
   type AllowanceChoreLine,
   type AllowanceMonthView,
+  type AllowanceProgress,
 } from '@housework/shared';
 import { logger, setRequestMetrics } from '../lib/logger';
 import { ApiError } from '../lib/errors';
@@ -26,7 +28,8 @@ import { listByMonth as listAdjustmentRecords } from '../repositories/adjustment
 import { mapWithConcurrency } from '../lib/promise';
 import type { FamilyScope, ReadContext } from '../middleware/requireMembership';
 import type { DutyRecord } from '../models';
-import { loadMonth } from '../repositories/calendarRepository';
+import { loadMonth, type MonthItems } from '../repositories/calendarRepository';
+import { desiredDuties, initialPlanOf, type DesiredDuty } from './assignmentPlanner';
 import * as choreTypeService from './choreTypeService';
 import { findDisplayName, findFamilyChild, loadFamilyAndMembers } from './familyMemberService';
 
@@ -243,6 +246,7 @@ export function deriveRange(
 // ─────────────────────────────────────────────────────────────
 
 interface Computed {
+  monthItems: MonthItems;
   allowances: Allowance[];
   confirmed: boolean;
   familyCreatedAt: string;
@@ -350,6 +354,7 @@ async function compute(
 
   return {
     allowances,
+    monthItems,
     confirmed: monthItems.state?.confirmed === true,
     familyCreatedAt: family.createdAt,
     emit,
@@ -370,6 +375,40 @@ export async function getAllowances(
   return computed.allowances;
 }
 
+/** 臨時や別の日の「済」で未達を埋めない。金額と独立に、予定の本人・日付・種類を突き合わせる。 */
+function withProgress(
+  { monthItems, allowances }: Computed,
+  month: string,
+): AllowanceMonthView['allowances'] {
+  const plan = monthItems.assignment && initialPlanOf(monthItems.assignment);
+  const regular = monthItems.duties.filter((duty) => !duty.adhoc);
+  const scheduled = plan
+    ? desiredDuties(
+        datesOfMonth(month).filter((date) => date >= plan.fromDate),
+        plan.rules,
+      )
+    : regular;
+  const key = (duty: DesiredDuty) =>
+    JSON.stringify([duty.childUserId, duty.date, duty.choreTypeId]);
+  const done = new Set(regular.filter((duty) => duty.status === 'done').map(key));
+  const rows = allowances.map((child) => {
+    const progress: AllowanceProgress = {
+      basis: plan ? 'initial' : 'calendar',
+      planned: 0,
+      completed: 0,
+    };
+    return { ...child, progress };
+  });
+  const counts = new Map(rows.map((row) => [row.childUserId, row.progress]));
+  for (const duty of scheduled) {
+    const progress = counts.get(duty.childUserId);
+    if (!progress) continue;
+    progress.planned++;
+    if (done.has(key(duty))) progress.completed++;
+  }
+  return rows;
+}
+
 /** 画面 S5 用: 確定の有無・今日・月を移れる範囲を添えて返す（BR10.8、BR10.9）。 */
 export async function getAllowanceMonthView(
   ctx: ReadContext,
@@ -385,7 +424,7 @@ export async function getAllowanceMonthView(
     today: options.today,
     firstMonth: range.firstMonth,
     lastMonth: range.lastMonth,
-    allowances: computed.allowances,
+    allowances: withProgress(computed, month),
   };
 }
 

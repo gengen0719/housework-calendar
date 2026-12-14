@@ -23,6 +23,7 @@ export function view(over: Partial<AllowanceMonthView> = {}): AllowanceMonthView
         current: true,
         month: '2027-01',
         total: 1400,
+        progress: { basis: 'initial', completed: 12, planned: 15 },
         lines: [
           {
             choreTypeId: FAKE_CHORE_TYPE_ID_1,
@@ -47,6 +48,7 @@ export function view(over: Partial<AllowanceMonthView> = {}): AllowanceMonthView
         current: true,
         month: '2027-01',
         total: 0,
+        progress: { basis: 'initial', completed: 0, planned: 0 },
         lines: [],
         adjustments: [],
       },

@@ -23,6 +23,7 @@ import {
   creationRange,
   findOverlaps,
   guardedChoreTypeIds,
+  initialPlanOf,
   isSubsetOfChanges,
   normalizeRules,
   planDutyChanges,
@@ -215,14 +216,33 @@ function reassignEvents(
 function assignmentItems(
   ctx: FamilyContext,
   month: string,
-  rules: readonly AssignmentRuleRecord[],
+  {
+    rules,
+    existing,
+    today,
+    firstDate,
+  }: {
+    rules: AssignmentRuleRecord[];
+    existing: AssignmentRecord | undefined;
+    today: string;
+    firstDate: string | undefined;
+  },
   now: Date,
-): TransactItems {
+): TransactItems | undefined {
+  if (existing && sameRules(existing.rules, rules)) return undefined;
+  // 翌月分は編集のたびに更新し、当月に入ったら当初の予定を維持する。
+  let initialPlan: AssignmentRecord['initialPlan'];
+  if (existing && today >= `${month}-01` && (existing.initialPlan || existing.rules.length > 0)) {
+    initialPlan = initialPlanOf(existing);
+  } else if (firstDate && rules.length > 0) {
+    initialPlan = { fromDate: firstDate, rules };
+  }
   const choreTypeIds = calendarRepository.choreTypeIdsOf(rules);
   const record: AssignmentRecord = {
     familyId: ctx.familyId,
     month,
     rules: rules.map((rule) => ({ ...rule })),
+    ...(initialPlan ? { initialPlan } : {}),
     ...(choreTypeIds ? { choreTypeIds } : {}),
     updatedAt: now.toISOString(),
     updatedByUserId: ctx.userId,
@@ -299,8 +319,9 @@ export async function saveAssignment(
       if (rejected) return fail(rejected);
 
       const existing = snapshot.month.assignment;
+      const range = creationRange(month, today, existing !== undefined);
       const plan = planDutyChanges({
-        range: creationRange(month, today, existing !== undefined),
+        range,
         rules,
         existing: snapshot.month.duties,
         newId,
@@ -326,8 +347,7 @@ export async function saveAssignment(
         ctx,
         month,
         plan.operations,
-        rules,
-        existing,
+        assignmentItems(ctx, month, { rules, existing, today, firstDate: range[0] }, now),
         now,
         progress,
         options,
@@ -372,15 +392,13 @@ async function writePlan(
   ctx: FamilyContext,
   month: string,
   operations: readonly DutyOperation[],
-  rules: readonly AssignmentRuleRecord[],
-  existing: AssignmentRecord | undefined,
+  assignment: TransactItems | undefined,
   now: Date,
   progress: Progress,
   options: SaveAssignmentOptions,
 ): Promise<'written' | 'conflict' | 'out-of-time'> {
   const chunks = splitIntoChunks(operations);
-  const needsAssignmentWrite = existing === undefined || !sameRules(existing.rules, rules);
-  progress.total = chunks.length + (needsAssignmentWrite ? 1 : 0);
+  progress.total = chunks.length + (assignment ? 1 : 0);
   const outOfTime = (): boolean =>
     options.remainingTimeMs !== undefined && options.remainingTimeMs() < MIN_REMAINING_MS;
 
@@ -396,11 +414,9 @@ async function writePlan(
     }
     await notifyDutyReassigned(reassignEvents(ctx, chunk));
   }
-  if (needsAssignmentWrite) {
+  if (assignment) {
     if (outOfTime()) return 'out-of-time';
-    const outcome = await calendarRepository.writeTransaction(
-      assignmentItems(ctx, month, rules, now),
-    );
+    const outcome = await calendarRepository.writeTransaction(assignment);
     if (outcome === 'conflict') return 'conflict';
     progress.written++;
   }

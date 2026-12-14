@@ -15,6 +15,7 @@ import {
   monthOfDate,
   type Role,
 } from '@housework/shared';
+import { AllowanceProgress } from '../components/AllowanceProgress';
 import { MonthNavigation } from '../components/MonthNavigation';
 import { useAllowanceMonth } from '../hooks/useAllowanceMonth';
 import type { Authorized } from '../hooks/useSession';
@@ -69,9 +70,19 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
     );
   return (
     <Stack spacing={2} data-testid="allowance-page">
-      <Button onClick={onBack} data-testid="allowance-back" sx={{ alignSelf: 'flex-start' }}>
-        戻る
-      </Button>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Button onClick={onBack} data-testid="allowance-back">
+          戻る
+        </Button>
+        {state.kind === 'ready' && (
+          <Typography
+            variant="body2"
+            color={state.value.confirmed ? colors.confirmedText : 'text.secondary'}
+          >
+            {state.value.confirmed ? MONTH_CONFIRMED_LABEL : ALLOWANCE_UNCONFIRMED_LABEL}
+          </Typography>
+        )}
+      </Stack>
       <MonthNavigation
         page="allowance"
         month={month}
@@ -80,7 +91,12 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
       />
       {notice && <Typography role="status">{notice}</Typography>}
       {role === 'admin' && (
-        <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+        <Stack
+          direction="row"
+          useFlexGap
+          spacing={1}
+          sx={{ flexWrap: 'wrap', '& button': { flexGrow: 1, px: 1, fontSize: '0.9375rem' } }}
+        >
           <Button
             variant="outlined"
             onClick={() => setListing(true)}
@@ -90,7 +106,8 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
           </Button>
           {state.kind === 'ready' && !state.value.confirmed && (
             <Button
-              variant="outlined"
+              variant="contained"
+              disableElevation
               onClick={() => setEditing(true)}
               data-testid="allowance-adjustments"
             >
@@ -116,9 +133,6 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
       )}
       {state.kind === 'ready' && (
         <>
-          <Typography>
-            {state.value.confirmed ? MONTH_CONFIRMED_LABEL : ALLOWANCE_UNCONFIRMED_LABEL}
-          </Typography>
           {state.value.allowances.length === 0 && <Typography>{ALLOWANCE_NO_CHILDREN}</Typography>}
           {state.value.allowances.map((child) => {
             const own = role === 'child' && child.childUserId === currentUserId;
@@ -128,50 +142,79 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
                 key={child.childUserId}
                 sx={{
                   p: 2,
-                  borderRadius: 2,
-                  overflowWrap: 'anywhere',
-                  border: own ? `2px solid ${colors.primaryMain}` : undefined,
+                  borderRadius: 4,
                   fontWeight: own ? 'bold' : undefined,
+                  overflowWrap: 'anywhere',
+                  border: own
+                    ? `2px solid ${colors.primaryMain}`
+                    : `1px solid ${colors.disabledBackground}`,
                   bgcolor: colors.backgroundPaper,
                 }}
               >
                 <Typography
                   component="h2"
                   variant="h6"
-                  sx={{ fontWeight: 'bold', fontSize: '1.25rem' }}
+                  sx={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    gap: 0.5,
+                    alignItems: 'baseline',
+                    fontWeight: 'bold',
+                    fontSize: '1.25rem',
+                  }}
                 >
-                  {child.displayName}{' '}
-                  <Box component="span" sx={{ display: 'inline-block' }}>
+                  <span>{child.displayName}</span>{' '}
+                  <Box component="span" sx={{ color: colors.primaryMain, fontSize: '1.375rem' }}>
                     {formatYen(child.total)}
-                    {own ? ALLOWANCE_YOU_SUFFIX : ''}
+                    {own && (
+                      <Box component="span" sx={{ whiteSpace: 'nowrap', fontSize: '1rem' }}>
+                        {ALLOWANCE_YOU_SUFFIX}
+                      </Box>
+                    )}
                   </Box>
                 </Typography>
-                {child.lines.length === 0 && child.adjustments.length === 0 && (
-                  <Typography>
-                    {state.value.month === monthOfDate(state.value.today)
-                      ? ALLOWANCE_EMPTY_THIS_MONTH
-                      : ALLOWANCE_EMPTY_OTHER_MONTH}
-                  </Typography>
+                {child.progress && (
+                  <AllowanceProgress name={child.displayName} progress={child.progress} />
                 )}
-                {child.lines.length > 0 && (
-                  <Box component="ul" sx={{ pl: 2.5, my: 1 }}>
-                    {child.lines.map((line) => (
-                      <li key={`${line.choreTypeId}:${line.unitPrice}`}>
-                        {line.choreName} {formatYen(line.unitPrice)} x {line.count}回 ={' '}
-                        {formatYen(line.amount)}
-                      </li>
-                    ))}
-                  </Box>
-                )}
-                {child.adjustments.length > 0 && (
-                  <Box component="ul" sx={{ pl: 2.5, my: 1 }}>
-                    {child.adjustments.map((line) => (
-                      <li key={line.adjustmentId}>
-                        {line.reason} {formatYen(line.amount)}
-                      </li>
-                    ))}
-                  </Box>
-                )}
+                <Box
+                  sx={{
+                    mt: 1.75,
+                    pt: 1.25,
+                    borderTop: `1px solid ${colors.disabledBackground}`,
+                    color: 'text.secondary',
+                    fontSize: '1rem',
+                    '& ul': { listStyle: 'none', p: 0, m: 0 },
+                    '& li + li, & ul + ul': { mt: 0.5 },
+                  }}
+                >
+                  {child.lines.length === 0 && child.adjustments.length === 0 && (
+                    <Typography variant="body2" sx={{ textWrap: 'pretty' }}>
+                      {state.value.month === monthOfDate(state.value.today)
+                        ? ALLOWANCE_EMPTY_THIS_MONTH
+                        : ALLOWANCE_EMPTY_OTHER_MONTH}
+                    </Typography>
+                  )}
+                  {child.lines.length > 0 && (
+                    <ul>
+                      {child.lines.map((line) => (
+                        <li key={`${line.choreTypeId}:${line.unitPrice}`}>
+                          {line.choreName} {formatYen(line.unitPrice)} x {line.count}回 ={' '}
+                          {formatYen(line.amount)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {child.adjustments.length > 0 && (
+                    <ul>
+                      {child.adjustments.map((line) => (
+                        <li key={line.adjustmentId}>
+                          {line.reason} {formatYen(line.amount)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </Box>
               </Box>
             );
           })}

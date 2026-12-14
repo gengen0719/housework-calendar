@@ -4,6 +4,7 @@ import type {
   AllowanceAdjustmentLine,
   AllowanceChoreLine,
   AllowanceMonthView,
+  AllowanceProgress,
   Role,
 } from '../../src/index';
 
@@ -37,7 +38,14 @@ describe('共有パッケージ: U9 の型（許可した項目と完全に一�
     expectTypeOf<keyof AllowanceMonthView>().toEqualTypeOf<
       'month' | 'confirmed' | 'today' | 'firstMonth' | 'lastMonth' | 'allowances'
     >();
-    expectTypeOf<AllowanceMonthView['allowances']>().toEqualTypeOf<Allowance[]>();
+    expectTypeOf<AllowanceMonthView['allowances']>().toEqualTypeOf<
+      (Allowance & { progress: AllowanceProgress })[]
+    >();
+    expectTypeOf<AllowanceProgress>().toEqualTypeOf<{
+      basis: 'initial' | 'calendar';
+      planned: number;
+      completed: number;
+    }>();
     expectTypeOf<AllowanceMonthView['confirmed']>().toBeBoolean();
     expect(true).toBe(true);
   });

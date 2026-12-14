@@ -41,6 +41,8 @@ export interface AssignmentRecord {
   familyId: string;
   month: string;
   rules: AssignmentRuleRecord[];
+  /** お小遣いの達成度用。前月の最後の割り当て、または当月に最初に作った予定。 */
+  initialPlan?: { fromDate: string; rules: AssignmentRuleRecord[] };
   choreTypeIds?: Set<string>;
   updatedAt: string;
   updatedByUserId: string;

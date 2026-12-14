@@ -392,8 +392,22 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
       // Allowance の項目（管理者・LINE の ID・家族 ID が入らない）
       const allowanceKeys = Object.keys(body.allowances[0] ?? {}).sort();
       expect(allowanceKeys).toEqual(
-        ['adjustments', 'childUserId', 'current', 'displayName', 'lines', 'month', 'total'].sort(),
+        [
+          'adjustments',
+          'childUserId',
+          'current',
+          'displayName',
+          'lines',
+          'month',
+          'progress',
+          'total',
+        ].sort(),
       );
+      expect(Object.keys(body.allowances[0]!.progress).sort()).toEqual([
+        'basis',
+        'completed',
+        'planned',
+      ]);
       // 管理者・LINE のユーザー ID・家族 ID が含まれない
       expect(viewKeys).not.toContain('familyId');
       expect(viewKeys).not.toContain('lineUserId');
