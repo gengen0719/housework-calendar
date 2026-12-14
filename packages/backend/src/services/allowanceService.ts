@@ -28,7 +28,7 @@ import { mapWithConcurrency } from '../lib/promise';
 import type { FamilyScope, ReadContext } from '../middleware/requireMembership';
 import type { DutyRecord } from '../models';
 import { loadMonth, type MonthItems } from '../repositories/calendarRepository';
-import { getOffer, swappedOutUsers } from '../repositories/swapRepository';
+import { getOffer, legacySwapHistory } from '../repositories/swapRepository';
 import * as choreTypeService from './choreTypeService';
 import { findDisplayName, findFamilyChild, loadFamilyAndMembers } from './familyMemberService';
 
@@ -384,21 +384,29 @@ async function withProgress(
     return { ...child, progress };
   });
   const counts = new Map(rows.map((row) => [row.childUserId, row.progress]));
-  const swaps: DutyRecord[] = [];
+  const countSwaps = (ids: readonly string[]) => {
+    for (const id of ids) {
+      const previous = counts.get(id);
+      if (previous) previous.swappedOut++;
+    }
+  };
+  const legacy: DutyRecord[] = [];
   for (const duty of monthItems.duties) {
     const progress = counts.get(duty.childUserId);
     if (progress) progress[duty.status]++;
-    if (duty.origin === 'swap') swaps.push(duty);
+    if (duty.swappedOutUserIds) {
+      countSwaps(duty.swappedOutUserIds);
+    } else if (duty.origin !== 'rule' || duty.version >= 3) {
+      // 旧担当で、交代後に割り当てで上書きされた場合は作成時の version 1 から最低 2 回更新されている。
+      legacy.push(duty);
+    }
   }
   await mapWithConcurrency(
-    swaps,
+    legacy,
     OWNER_LOOKUP_CONCURRENCY,
     async (duty) => {
       const offer = await getOffer(familyId, duty.dutyId);
-      for (const id of swappedOutUsers(duty, offer)) {
-        const previous = counts.get(id);
-        if (previous) previous.swappedOut++;
-      }
+      countSwaps(legacySwapHistory(offer));
     },
     { stopAfterFailure: true },
   );

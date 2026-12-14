@@ -218,7 +218,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
   );
 
   Scenario(
-    '引き受けは担当・申し出・月の確かめの 3 項目の取引で、担当の子供と origin だけが変わる',
+    '引き受けは担当・申し出・月の確かめの 3 項目の取引で、担当を変えて交代元を残す',
     ({ Given, And, When, Then }) => {
       const before = { current: undefined as Record<string, unknown> | undefined };
       Given(BASE, seedBase);
@@ -237,7 +237,8 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
         });
       });
       And('担当の状態と記録の項目は変わらず、申し出は accepted で受け手と時刻が残る', () => {
-        const { childUserId, origin, version, updatedAt, ...rest } = dishesRow() ?? {};
+        const { childUserId, origin, version, updatedAt, swappedOutUserIds, ...rest } =
+          dishesRow() ?? {};
         const {
           childUserId: _c,
           origin: _o,
@@ -246,6 +247,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
           ...restBefore
         } = before.current ?? {};
         void [childUserId, origin, version, updatedAt, _c, _o, _v, _u];
+        expect(swappedOutUserIds).toEqual([childId('taro')]);
         expect(rest).toEqual(restBefore);
         expect(offerRow()).toMatchObject({
           status: 'accepted',

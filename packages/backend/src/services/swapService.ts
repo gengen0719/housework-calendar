@@ -291,6 +291,7 @@ export async function acceptSwap(
           ...duty,
           childUserId: ctx.userId,
           origin: 'swap',
+          swappedOutUserIds: swapRepository.acceptedHistory(duty, offer),
           version: duty.version + 1,
           updatedAt: options.now.toISOString(),
         },

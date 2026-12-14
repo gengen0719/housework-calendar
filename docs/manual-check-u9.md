@@ -37,7 +37,7 @@
 
 記録する項目: 入口、家族（識別用の匿名ラベル）、月の担当件数、試行番号、開始時刻、端末・通信、録画コマ数、描画時間、冷たい起動か、Init Duration、REQUEST_END.durationMs、ALLOWANCE_COMPUTED.durationMs、成功/失敗、異常件数。通常月の集計p95は500ms、大きい月は800ms、入口全体は1500msが補助目標です。満たさない場合は計測結果を残してから設計の切り分け順に確認します。
 
-DynamoDB回数はログの時間や消費容量から推定せず、`AWS/DynamoDB` の `SuccessfulRequestLatency` の統計 `SampleCount` を期間60秒で取り、`TableName × Operation`、Users索引の `GlobalSecondaryIndexName=familyId-index` を分けます。他の操作を止め、一回ごとに1〜2分あけた差で確認します。通常5回に交代した担当の件数分を加え、本人の補いでさらに1回、抜けた子供k人では最大5+2k回（補いがある場合さらに1）。ページングのある大きい月はページ数も残します。書込・Scan・BatchGetItemは0です。
+DynamoDB回数はログの時間や消費容量から推定せず、`AWS/DynamoDB` の `SuccessfulRequestLatency` の統計 `SampleCount` を期間60秒で取り、`TableName × Operation`、Users索引の `GlobalSecondaryIndexName=familyId-index` を分けます。他の操作を止め、一回ごとに1〜2分あけた差で確認します。通常5回に交代履歴の照会が必要な旧担当の件数分を加え、本人の補いでさらに1回、抜けた子供k人では最大5+2k回（補いがある場合さらに1）。ページングのある大きい月はページ数も残します。書込・Scan・BatchGetItemは0です。
 
 ログの検索例はREADMEのU9節にあります。検索期間を測定時間に絞り、問い合わせ7で `@message` 全体を見ます。取得したログや録画に本物の情報が含まれる場合は公開リポジトリに入れません。反映後のスモークは全24件です。実行結果がそろうまで速さ・本番動作を確認済みとしません。
 

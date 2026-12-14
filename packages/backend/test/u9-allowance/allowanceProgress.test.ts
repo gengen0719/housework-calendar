@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { changeDutyChild } from '../../src/services/calendarService';
 import { getAllowanceMonthView, getAllowances } from '../../src/services/allowanceService';
 import { acceptSwap, offerSwap, withdrawSwap } from '../../src/services/swapService';
 import { CALENDAR_TABLE } from '../u1-skeleton-family/helpers/fakeDynamo';
@@ -7,6 +8,7 @@ import { calendarKey, dutySk } from './helpers/seed';
 import {
   CHILDREN,
   CHORES,
+  ctxAdmin,
   ctxChild,
   MONTH,
   setupAllowanceWorld,
@@ -85,10 +87,34 @@ describe('お小遣い画面のお手伝い達成度', () => {
     expect((await read())[0]?.progress).toEqual({ done: 0, skipped: 0, todo: 1, swappedOut: 0 });
   });
 
+  it.each([false, true])(
+    '手動変更・再募集を経ても成立済みの交代だけを維持する（旧担当 %s）',
+    async (legacy) => {
+      const date = '2027-01-05';
+      const id = w.other('todo', { date });
+      const first = await offer('taro', id);
+      expect((await acceptSwap(ctxChild('hanako'), id, first, options)).ok).toBe(true);
+      const calendar = w.world.calendar;
+      const slot = calendarKey(dutySk(MONTH, date, CHORES.dishes.choreTypeId));
+      if (legacy) {
+        const old = { ...calendar.get(slot) };
+        delete old.swappedOutUserIds;
+        calendar.set(slot, old);
+      }
+      expect((await changeDutyChild(ctxAdmin(), id, CHILDREN.jiro.userId, options)).ok).toBe(true);
+      expect((await read()).map((r) => r.progress.swappedOut)).toEqual([1, 0, 0]);
+      const next = await offer('jiro', id);
+      expect((await read()).map((r) => r.progress.swappedOut)).toEqual([1, 0, 0]);
+      expect((await acceptSwap(ctxChild('hanako'), id, next, options)).ok).toBe(true);
+      expect((await read()).map((r) => r.progress.swappedOut)).toEqual([1, 0, 1]);
+    },
+  );
+
   it('交代の読み取り失敗で誤った達成率を返さず、通知用の金額計算は交代を読まない', async () => {
-    const id = w.other('todo', { date: '2027-01-05' });
-    const first = await offer('taro', id);
-    await acceptSwap(ctxChild('hanako'), id, first, options);
+    const date = '2027-01-05';
+    w.other('todo', { date });
+    const slot = calendarKey(dutySk(MONTH, date, CHORES.dishes.choreTypeId));
+    w.world.calendar.set(slot, { ...w.world.calendar.get(slot), origin: 'swap' });
     w.world.hooks.failRead(CALENDAR_TABLE, 'Get');
     expect((await getAllowances(ctxChild(), MONTH))[0]?.childUserId).toBe(CHILDREN.taro.userId);
     await expect(read()).rejects.toThrow();

@@ -64,13 +64,15 @@ function buildDutyCheck(duty: DutyRecord, version: number, childUserId: string) 
   };
 }
 
-/** 現在の担当につながる成立済みの交代だけを、再募集で上書きする前の分も含めて返す。 */
-export function swappedOutUsers(duty: DutyRecord, offer?: SwapOfferRecord): readonly string[] {
-  if (duty.origin !== 'swap' || !offer) return [];
-  const previous = offer.previousOffererIds ?? [];
-  if (offer.status !== 'accepted') return previous;
-  if (offer.acceptedByUserId !== duty.childUserId) return [];
-  return [...previous, offer.offererUserId];
+/** 交代履歴を持たない旧担当は、再募集前の分と最後に成立した申し出から補う。 */
+export function legacySwapHistory(offer?: SwapOfferRecord): string[] {
+  const previous = offer?.previousOffererIds ?? [];
+  return offer?.status === 'accepted' ? [...previous, offer.offererUserId] : previous;
+}
+
+/** 引き受けの取引で担当に保存する履歴。成立した分だけを一度ずつ数える。 */
+export function acceptedHistory(duty: DutyRecord, offer: SwapOfferRecord): string[] {
+  return [...(duty.swappedOutUserIds ?? offer.previousOffererIds ?? []), offer.offererUserId];
 }
 
 /**
@@ -110,7 +112,7 @@ export function buildCreateOfferItems(
           ':id': duty.dutyId,
           ':offerId': offerId,
           ':offerer': duty.childUserId,
-          ':history': swappedOutUsers(duty, previous),
+          ':history': duty.swappedOutUserIds ? [] : legacySwapHistory(previous),
           ':v': duty.version,
           ':open': 'open',
           ':now': iso,
@@ -142,18 +144,20 @@ export function buildAcceptItems(
           sk: dutySortKey(duty.month, duty.date, duty.choreTypeId),
         },
         UpdateExpression:
-          'SET #childUserId = :taker, #origin = :swap, #version = #version + :one, #updatedAt = :now',
+          'SET #childUserId = :taker, #origin = :swap, #version = #version + :one, #updatedAt = :now, #swappedOutUserIds = :history',
         ConditionExpression: `${CHECK_DUTY_UNCHANGED} AND #childUserId = :offerer`,
         ExpressionAttributeNames: {
           ...DUTY_UNCHANGED_NAMES,
           '#childUserId': 'childUserId',
           '#origin': 'origin',
+          '#swappedOutUserIds': 'swappedOutUserIds',
           '#updatedAt': 'updatedAt',
         },
         ExpressionAttributeValues: {
           ...dutyUnchangedValues({ ...duty, version: offer.dutyVersion }),
           ':offerer': offer.offererUserId,
           ':taker': takerUserId,
+          ':history': acceptedHistory(duty, offer),
           ':swap': 'swap',
           ':one': 1,
           ':now': iso,
