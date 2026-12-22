@@ -31,14 +31,26 @@ jobs:
         id: compatibility
         shell: bash
         run: |
+          semver_dir="$RUNNER_TEMP/eslint-10-readiness"
+          npm install --prefix "$semver_dir" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund semver@7.8.6
+
+          already_migrated=$(node - "$semver_dir/node_modules/semver" <<'NODE'
+          const semver = require(process.argv[2]);
+          const eslintVersion = require('./package-lock.json').packages['node_modules/eslint'].version;
+          console.log(semver.satisfies(eslintVersion, '>=10'));
+          NODE
+          )
+          if [[ "$already_migrated" == true ]]; then
+            echo 'このリポジトリは ESLint 10 以降へ移行済みです。'
+            exit 0
+          fi
+
           peer_range=$(npm view eslint-plugin-react@latest peerDependencies.eslint)
           if [[ -z "$peer_range" ]]; then
             echo 'eslint-plugin-react は ESLint の対応バージョンを宣言していません。'
             exit 0
           fi
 
-          semver_dir="$RUNNER_TEMP/eslint-10-readiness"
-          npm install --prefix "$semver_dir" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund semver@7.8.6
           node - "$semver_dir/node_modules/semver" "$peer_range" >> "$GITHUB_OUTPUT" <<'NODE'
           const [, , semverPath, range] = process.argv;
           const semver = require(semverPath);
