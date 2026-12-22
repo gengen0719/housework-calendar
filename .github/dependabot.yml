@@ -9,8 +9,19 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    # Keep ESLint on 9 until eslint-plugin-react supports ESLint 10 as a peer dependency.
+    # .github/workflows/eslint-10-readiness.yml opens an issue when support is declared.
+    ignore:
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
     groups:
       vitest:
         patterns:
           - "vitest"
           - "@vitest/*"
+      eslint:
+        patterns:
+          - "eslint"
+          - "@eslint/js"
