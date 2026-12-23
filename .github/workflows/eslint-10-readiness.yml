@@ -1,0 +1,80 @@
+name: ESLint 10 readiness
+
+on:
+  schedule:
+    - cron: '23 1 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: eslint-10-readiness
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: ESLint 10 への対応を確認
+        id: compatibility
+        shell: bash
+        run: |
+          semver_dir="$RUNNER_TEMP/eslint-10-readiness"
+          npm install --prefix "$semver_dir" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund semver@7.8.6
+
+          already_migrated=$(node - "$semver_dir/node_modules/semver" <<'NODE'
+          const semver = require(process.argv[2]);
+          const eslintVersion = require('./package-lock.json').packages['node_modules/eslint'].version;
+          console.log(semver.satisfies(eslintVersion, '>=10'));
+          NODE
+          )
+          if [[ "$already_migrated" == true ]]; then
+            echo 'このリポジトリは ESLint 10 以降へ移行済みです。'
+            exit 0
+          fi
+
+          peer_range=$(npm view eslint-plugin-react@latest peerDependencies.eslint)
+          if [[ -z "$peer_range" ]]; then
+            echo 'eslint-plugin-react は ESLint の対応バージョンを宣言していません。'
+            exit 0
+          fi
+
+          node - "$semver_dir/node_modules/semver" "$peer_range" >> "$GITHUB_OUTPUT" <<'NODE'
+          const [, , semverPath, range] = process.argv;
+          const semver = require(semverPath);
+          console.log(`supported=${semver.satisfies('10.0.0', range)}`);
+          NODE
+
+      - name: 移行を知らせる Issue を作成
+        if: steps.compatibility.outputs.supported == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_TITLE: ESLint 10 へ移行可能になりました
+        run: |
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" |
+            jq -s --arg title "$ISSUE_TITLE" 'any(.[][]; (has("pull_request") | not) and .title == $title)')
+          if [[ "$existing" == true ]]; then
+            echo '同じタイトルの未解決 Issue があるため、作成を省略します。'
+            exit 0
+          fi
+
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$ISSUE_TITLE" --body-file - <<'BODY'
+          最新版の `eslint-plugin-react` が、ESLint 10.0.0 を含むバージョン範囲を peer dependency に宣言しました。
+
+          - `.github/dependabot.yml` で `eslint` と `@eslint/js` のメジャー更新を除外している `ignore` 設定を外します。
+          - `eslint` グループは維持し、`eslint` と `@eslint/js` を一緒に 10 系へ更新します。
+          - 更新後に `npm ci` と `npm run check:ci` を実行し、移行できることを確認します。
+          BODY
