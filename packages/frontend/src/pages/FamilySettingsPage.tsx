@@ -8,17 +8,25 @@ import {
   ListItem,
   Stack,
   Switch,
+  TextField,
   Typography,
 } from '@mui/material';
 import type { InvitationView, Member, Reason, Role } from '@housework/shared';
-import { getMessage, INVITATION_SHARE_TEXT } from '@housework/shared';
+import {
+  getMessage,
+  INVITATION_SHARE_TEXT,
+  MAX_NFC_DAY_CUTOFF_HOUR,
+  MIN_NFC_DAY_CUTOFF_HOUR,
+} from '@housework/shared';
 import {
   ApiFailure,
   createInvitation,
   getCurrentInvitation,
   getMonthlySummarySettings,
+  getNfcSettings,
   listMembers,
   setMonthlySummarySettings,
+  setNfcSettings,
 } from '../api/client';
 import type { NotificationGroupState } from '../hooks/useNotificationGroup';
 import type { Authorized } from '../hooks/useSession';
@@ -95,7 +103,7 @@ export function FamilySettingsPage({
       <MemberList authorized={authorized} />
       <NotificationGroupSection state={notificationGroup} />
       {isAdmin && <MonthlySummarySection authorized={authorized} />}
-      {isAdmin && <NfcSection />}
+      {isAdmin && <NfcSection key={familyId} authorized={authorized} />}
       {isAdmin && <InvitationSection familyName={familyName} authorized={authorized} />}
       {isAdmin && (
         <FamilyDeletion
@@ -262,9 +270,54 @@ function useCopyLink() {
   return { copy, copyResult, setCopyResult };
 }
 
-function NfcSection() {
+const NFC_CUTOFF_HOURS = Array.from(
+  { length: MAX_NFC_DAY_CUTOFF_HOUR - MIN_NFC_DAY_CUTOFF_HOUR + 1 },
+  (_, index) => MIN_NFC_DAY_CUTOFF_HOUR + index,
+);
+
+function NfcSection({ authorized }: { authorized: Authorized }) {
   const { copy, copyResult } = useCopyLink();
   const url = completionUrl();
+  const [settings, setSettings] = useState<Loaded<number>>({ kind: 'loading' });
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  const fetchSettings = useCallback(async (): Promise<Loaded<number>> => {
+    try {
+      const { dayCutoffHour } = await authorized(getNfcSettings);
+      return { kind: 'ready', value: dayCutoffHour };
+    } catch {
+      return { kind: 'error' };
+    }
+  }, [authorized]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchSettings().then((next) => active && setSettings(next));
+    return () => {
+      active = false;
+    };
+  }, [fetchSettings]);
+
+  async function reload() {
+    setSettings({ kind: 'loading' });
+    setSettings(await fetchSettings());
+  }
+
+  async function save(dayCutoffHour: number) {
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      const saved = await authorized((token) => setNfcSettings(token, dayCutoffHour));
+      setSettings({ kind: 'ready', value: saved.dayCutoffHour });
+    } catch {
+      setSaveFailed(true);
+      setSettings(await fetchSettings());
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <Stack spacing={1}>
       <Typography component="h2" variant="h6">
@@ -273,7 +326,7 @@ function NfcSection() {
       {url ? (
         <>
           <Typography variant="body2">
-            子供が開くと、今日の担当が全部で1件なら自動で完了し、複数なら選んで記録できます。一つのNFCタグをみんなで共有できます。
+            子供が開くと、対象日の担当が全部で1件なら自動で完了し、複数なら選んで記録できます。一つのNFCタグをみんなで共有できます。
           </Typography>
           <Typography
             sx={{
@@ -301,6 +354,35 @@ function NfcSection() {
       ) : (
         <Typography>LIFF IDが設定されていないため、URLを表示できません。</Typography>
       )}
+      {settings.kind === 'loading' && (
+        <CircularProgress aria-label="NFCタグの締め時刻を読み込み中" />
+      )}
+      {settings.kind === 'error' && (
+        <Alert severity="error">
+          NFCタグの締め時刻を読み込めませんでした。
+          <Button color="inherit" onClick={() => void reload()}>
+            読み込み直す
+          </Button>
+        </Alert>
+      )}
+      {settings.kind === 'ready' && (
+        <TextField
+          select
+          label="NFCタグの締め時刻"
+          helperText="日本時間でこの時刻より前にNFCタグで完了すると、前日のお手伝いとして記録します。0時なら日付をまたぎません。"
+          value={settings.value}
+          disabled={saving}
+          onChange={(event) => void save(Number(event.target.value))}
+          slotProps={{ select: { native: true } }}
+        >
+          {NFC_CUTOFF_HOURS.map((hour) => (
+            <option key={hour} value={hour}>
+              {hour}時
+            </option>
+          ))}
+        </TextField>
+      )}
+      {saveFailed && <Alert severity="error">NFCタグの締め時刻を保存できませんでした。</Alert>}
     </Stack>
   );
 }

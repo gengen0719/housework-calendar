@@ -9,6 +9,7 @@ import {
   CHORE_TYPE_NAME_HINT,
   CHORE_TYPE_NO_LONGER_EXISTS,
   CHORE_TYPE_PRICE_CHANGE_NOTE,
+  DEFAULT_NFC_DAY_CUTOFF_HOUR,
   MESSAGES,
   choreTypeNameTakenMessage,
 } from '@housework/shared';
@@ -92,6 +93,9 @@ function installFakeApi(): void {
       }
       if (method === 'GET' && input === '/v1/family/invitation') return respond(200, null);
       if (method === 'GET' && input === '/v1/family/notification-group') return respond(200, null);
+      if (method === 'GET' && input === '/v1/family/nfc-settings') {
+        return respond(200, { dayCutoffHour: DEFAULT_NFC_DAY_CUTOFF_HOUR });
+      }
       const calendar = defaultCalendarResponse(method, input);
       if (calendar) return calendar;
       if (method === 'GET' && input === '/v1/chore-types') return respond(200, sortedForList());

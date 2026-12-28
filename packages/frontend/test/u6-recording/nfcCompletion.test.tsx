@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TodayRecordableList } from '@housework/shared';
@@ -33,6 +33,8 @@ const garbage = {
   version: 4,
 };
 const path = '/v1/duties/today';
+const settingsPath = '/v1/family/nfc-settings';
+const cutoffLabel = 'NFCタグの締め時刻';
 const url = 'https://liff.line.me/test-liff-id?action=complete';
 let list: TodayRecordableList;
 let writeFailure: number | undefined;
@@ -208,5 +210,46 @@ it('子供の設定には共通URLを表示しない。通常起動はカレン�
   await openSettings();
   expect(screen.queryByText(url)).toBeNull();
   expect(screen.queryByText('NFCタグ用のURLをコピー')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: cutoffLabel })).not.toBeInTheDocument();
+  expect(fake.calls.some((call) => call.path === settingsPath)).toBe(false);
   expect(read).not.toHaveBeenCalled();
+});
+
+it('管理者は既定の7時を確認し、家族の締め時刻を変更できる', async () => {
+  fake.role = 'admin';
+  await openSettings();
+  const selector = await screen.findByRole('combobox', { name: cutoffLabel });
+  expect(selector).toHaveValue('7');
+  const options = within(selector).getAllByRole('option');
+  expect(options).toHaveLength(24);
+  expect(options[0]).toHaveTextContent('0時');
+  expect(options[23]).toHaveTextContent('23時');
+  fireEvent.change(selector, { target: { value: '10' } });
+  await waitFor(() => expect(selector).toHaveValue('10'));
+  expect(fake.calls.filter((call) => call.path === settingsPath && call.method === 'PUT')).toEqual([
+    expect.objectContaining({ body: { dayCutoffHour: 10 } }),
+  ]);
+});
+
+it('読み込みに失敗したら再試行でき、保存に失敗したら保存済みの時刻を表示する', async () => {
+  fake.role = 'admin';
+  const fallback = window.fetch;
+  let failRead = true;
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    if (input === settingsPath && (failRead || init.method === 'PUT')) {
+      failRead = false;
+      return new Response(null, { status: 500 });
+    }
+    return fallback(input, init);
+  });
+  await openSettings();
+  const loadError = await screen.findByText('NFCタグの締め時刻を読み込めませんでした。');
+  fireEvent.click(within(loadError).getByRole('button', { name: '読み込み直す' }));
+  const selector = await screen.findByRole('combobox', { name: cutoffLabel });
+  fireEvent.change(selector, { target: { value: '10' } });
+  await screen.findByText('NFCタグの締め時刻を保存できませんでした。');
+  await waitFor(() => {
+    expect(selector).toBeEnabled();
+    expect(selector).toHaveValue('7');
+  });
 });

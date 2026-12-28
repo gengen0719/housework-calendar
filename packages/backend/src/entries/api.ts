@@ -20,6 +20,7 @@ import {
   getMonthlySummarySettings,
   setMonthlySummarySettings,
 } from '../handlers/family/monthlySummarySettings';
+import { getNfcSettings, setNfcSettings } from '../handlers/family/nfcSettings';
 import { listMembers } from '../handlers/family/listMembers';
 import { createInvitation } from '../handlers/invitation/create';
 import { acceptInvitation } from '../handlers/invitation/accept';
@@ -279,6 +280,14 @@ export const routes: Record<string, Route> = {
   'PUT /v1/family/monthly-summary-settings': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);
     return { status: 200, body: await setMonthlySummarySettings(auth, () => readJsonBody(event)) };
+  },
+  'GET /v1/family/nfc-settings': async ({ event, config, now }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    return { status: 200, body: await getNfcSettings(auth), headers: NO_STORE_HEADERS };
+  },
+  'PUT /v1/family/nfc-settings': async ({ event, config, now }) => {
+    const auth = await requireAuth(event.headers, config.signingSecret, now);
+    return { status: 200, body: await setNfcSettings(auth, () => readJsonBody(event)) };
   },
   'GET /v1/family/invitation': async ({ event, config, now }) => {
     const auth = await requireAuth(event.headers, config.signingSecret, now);

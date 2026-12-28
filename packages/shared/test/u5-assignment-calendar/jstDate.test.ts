@@ -4,6 +4,7 @@ import {
   isEditableMonth,
   jstDateOf,
   monthOfDate,
+  nfcDutyDateOf,
   parseMonth,
   shiftMonth,
   weekdayOf,
@@ -19,6 +20,18 @@ describe('共有パッケージ: 日本時間の日付（NFR11.4、NFR8.10）', 
     expect(jstDateOf(new Date('2026-12-31T15:00:00.000Z'))).toBe('2027-01-01');
     expect(jstDateOf(new Date('2028-02-28T15:00:00.000Z'))).toBe('2028-02-29');
     expect(jstDateOf(new Date('2028-02-29T15:00:00.000Z'))).toBe('2028-03-01');
+  });
+
+  it.each([
+    ['2027-01-02T06:59:59.999+09:00', undefined, '2027-01-01'],
+    ['2027-01-02T07:00:00+09:00', undefined, '2027-01-02'],
+    ['2027-01-02T22:00:00+09:00', undefined, '2027-01-02'],
+    ['2027-01-01T00:00:00+09:00', 0, '2027-01-01'],
+    ['2027-01-01T00:00:00+09:00', undefined, '2026-12-31'],
+    ['2028-03-01T09:59:59+09:00', 10, '2028-02-29'],
+    ['2028-03-01T10:00:00+09:00', 10, '2028-03-01'],
+  ])('NFC: %s（締め時刻 %s）を %s の担当として扱う', (at, hour, date) => {
+    expect(nfcDutyDateOf(new Date(at), hour)).toBe(date);
   });
 
   it('2028 年の 2 月は 29 日、2027 年の 2 月は 28 日、30 日の月と 31 日の月がある', () => {

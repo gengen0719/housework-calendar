@@ -68,6 +68,14 @@ export interface MonthlySummarySettings {
   enabled: boolean;
 }
 
+export const DEFAULT_NFC_DAY_CUTOFF_HOUR = 7;
+export const MIN_NFC_DAY_CUTOFF_HOUR = 0;
+export const MAX_NFC_DAY_CUTOFF_HOUR = 23;
+
+export interface NfcSettings {
+  dayCutoffHour: number;
+}
+
 /** GET /v1/family/notification-group（U3）。グループ ID は含めない。registeredAt は UTC の ISO 8601。お知らせ先がないときの本文は null */
 export interface NotificationGroupView {
   groupName: string | null;

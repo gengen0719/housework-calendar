@@ -2,7 +2,12 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describeFeature, loadFeature } from '@amiceli/vitest-cucumber';
 import { expect, vi } from 'vitest';
-import { INVITATION_NOT_FRIEND_HINT, INVITATION_SHARE_TEXT, MESSAGES } from '@housework/shared';
+import {
+  DEFAULT_NFC_DAY_CUTOFF_HOUR,
+  INVITATION_NOT_FRIEND_HINT,
+  INVITATION_SHARE_TEXT,
+  MESSAGES,
+} from '@housework/shared';
 import { App } from '../../src/App';
 import { FAKE_INVITE_TOKEN, FAKE_SESSION_TOKEN } from '../fixtures/fakeSecrets';
 import { defaultCalendarResponse } from '../u5-assignment-calendar/helpers/calendarStub';
@@ -107,6 +112,10 @@ function openAsAdmin(invitation: { url: string; expiresAt: string } | null): voi
     ],
   });
   routes['GET /v1/family/invitation'] = () => ({ status: 200, body: invitation });
+  routes['GET /v1/family/nfc-settings'] = () => ({
+    status: 200,
+    body: { dayCutoffHour: DEFAULT_NFC_DAY_CUTOFF_HOUR },
+  });
   openAs({ ...HANAKO, family: adminFamily });
 }
 function openInvitationLink(me: unknown): void {

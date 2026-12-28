@@ -23,6 +23,7 @@ import type {
   MonthCalendar,
   NotificationGroupView,
   MonthlySummarySettings,
+  NfcSettings,
   Reason,
   SaveChoreTypeOrderRequest,
   SaveAssignmentRequest,
@@ -138,6 +139,14 @@ export function setMonthlySummarySettings(
   enabled: boolean,
 ): Promise<MonthlySummarySettings> {
   return request('PUT', '/v1/family/monthly-summary-settings', { token, body: { enabled } });
+}
+
+export function getNfcSettings(token: string): Promise<NfcSettings> {
+  return request('GET', '/v1/family/nfc-settings', { token });
+}
+
+export function setNfcSettings(token: string, dayCutoffHour: number): Promise<NfcSettings> {
+  return request('PUT', '/v1/family/nfc-settings', { token, body: { dayCutoffHour } });
 }
 
 /** いま使える招待。なければ null（管理者だけ。BR3.12） */
