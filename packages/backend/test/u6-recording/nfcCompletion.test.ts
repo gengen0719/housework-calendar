@@ -47,6 +47,7 @@ it('日本時間の当日、本人の担当だけを返し、再送しても記�
   expect(list.statusCode).toBe(200);
   expect(list.headers?.['cache-control']).toBe('no-store');
   expect(JSON.parse(list.body!)).toEqual({
+    date: today,
     selectable: [
       {
         dutyId: FAKE_U6_DUTY_ID_A,
@@ -69,6 +70,7 @@ it('日本時間の当日、本人の担当だけを返し、再送しても記�
   expect((await record()).body).toEqual(first.body);
   const after = await callAs('taro', 'GET', path);
   expect(JSON.parse(after.body!)).toEqual({
+    date: today,
     selectable: [],
     notSelectable: [{ choreName: '皿洗い', status: 'done', recordedTime: '07:01' }],
   });
@@ -120,6 +122,7 @@ it.each([
 
     setNow(before);
     const beforeList = await callAs('taro', 'GET', path);
+    expect(JSON.parse(beforeList.body!).date).toBe(yesterday);
     expect(JSON.parse(beforeList.body!).selectable).toEqual([
       expect.objectContaining({ dutyId: FAKE_U6_DUTY_ID_B }),
     ]);
@@ -138,6 +141,7 @@ it.each([
 
     setNow(boundary);
     const currentList = await callAs('taro', 'GET', path);
+    expect(JSON.parse(currentList.body!).date).toBe(today);
     expect(JSON.parse(currentList.body!).selectable).toEqual([
       expect.objectContaining({ dutyId: FAKE_U6_DUTY_ID_A }),
     ]);
@@ -151,7 +155,7 @@ it('前日に担当がなければ NFC の一覧は空でも、カレンダー�
   setNow('2027-01-06T15:01:00.000Z');
   const list = await callAs('taro', 'GET', path);
   expect(list.statusCode).toBe(200);
-  expect(JSON.parse(list.body!)).toEqual({ selectable: [], notSelectable: [] });
+  expect(JSON.parse(list.body!)).toEqual({ date: yesterday, selectable: [], notSelectable: [] });
   const result = await callAs('taro', 'POST', `/v1/duties/${FAKE_U6_DUTY_ID_A}/record`, {
     version: 3,
   });

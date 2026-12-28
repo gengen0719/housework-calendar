@@ -35,9 +35,10 @@ async function nfcDateForFamily(familyId: string, now: Date): Promise<string> {
 export async function getTodayDuties(auth: AuthContext, now: Date): Promise<TodayRecordableList> {
   const ctx = requireMembership(auth);
   if (ctx.role !== 'child') throw new ApiError(403, 'ADMIN_RECORD_GUIDE');
-  const list = await listTodayRecordableDuties(ctx, await nfcDateForFamily(ctx.familyId, now));
+  const targetDate = await nfcDateForFamily(ctx.familyId, now);
+  const list = await listTodayRecordableDuties(ctx, targetDate);
   if (list === 'MONTH_CONFIRMED') throw new ApiError(409, list);
-  return list;
+  return { ...list, date: targetDate };
 }
 
 /**

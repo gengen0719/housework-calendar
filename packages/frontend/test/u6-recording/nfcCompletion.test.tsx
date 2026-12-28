@@ -66,7 +66,7 @@ beforeEach(() => {
       return Response.json({
         ...item,
         status: 'done',
-        date: fake.today,
+        date: list.date ?? fake.today,
         recordedAt: '2026-11-15T07:42:00.000Z',
         childUserId: TARO.userId,
         unitPrice: 100,
@@ -79,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -160,6 +161,30 @@ it('担当のない日は案内だけを表示する', async () => {
   render(<App />);
   await screen.findByText('今日は担当のお手伝いがありません');
   expect(post).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['2026-11-14', '前日（11月14日(土)）のお手伝い', '11月14日(土)は担当のお手伝いがありません'],
+  ['2026-11-15', '今日のお手伝い', '今日は担当のお手伝いがありません'],
+])('対象日が %s の場合は見出しと担当なしの案内を出す', async (date, heading, empty) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-14T20:00:00Z'));
+  list = { date, selectable: [], notSelectable: [] };
+  render(<App />);
+  await screen.findByText(empty);
+  expect(screen.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('前日分を自動で記録した後も前日の日付を見出しに表示する', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-14T20:00:00Z'));
+  list.date = '2026-11-14';
+  render(<App />);
+  await screen.findByText('お手伝い完了！');
+  expect(
+    screen.getByRole('heading', { level: 1, name: '前日（11月14日(土)）のお手伝い' }),
+  ).toBeVisible();
 });
 
 it.each([409, 500])('記録失敗（%s）の後の再確認は勝手に書き込まない', async (status) => {

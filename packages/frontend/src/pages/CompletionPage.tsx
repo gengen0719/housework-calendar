@@ -3,6 +3,7 @@ import { Box, Button, CircularProgress, Paper, Stack, Typography } from '@mui/ma
 import {
   formatYen,
   getMessage,
+  jstDateOf,
   type Duty,
   type SelectableDuty,
   type TodayRecordableList,
@@ -78,6 +79,10 @@ export function CompletionPage({ authorized, onCalendar }: Props) {
   }, [authorized, attempt, record]);
 
   const busy = view.kind === 'loading' || view.kind === 'recording';
+  const targetDate =
+    view.kind === 'choose' ? view.list.date : view.kind === 'done' ? view.duty.date : undefined;
+  const previousDayLabel =
+    targetDate && targetDate < jstDateOf(new Date()) ? longDayLabel(targetDate) : undefined;
   return (
     <Stack
       component="main"
@@ -85,7 +90,7 @@ export function CompletionPage({ authorized, onCalendar }: Props) {
       sx={{ maxWidth: 440, mx: 'auto', pt: 3, textAlign: 'center' }}
     >
       <Typography component="h1" variant="h6">
-        今日のお手伝い
+        {previousDayLabel ? `前日（${previousDayLabel}）のお手伝い` : '今日のお手伝い'}
       </Typography>
       {busy && (
         <Stack role="status" spacing={2} sx={{ alignItems: 'center' }}>
@@ -96,7 +101,9 @@ export function CompletionPage({ authorized, onCalendar }: Props) {
         </Stack>
       )}
       {view.kind === 'done' && <Receipt duty={view.duty} />}
-      {view.kind === 'choose' && <Choices list={view.list} onRecord={record} />}
+      {view.kind === 'choose' && (
+        <Choices list={view.list} previousDayLabel={previousDayLabel} onRecord={record} />
+      )}
       {view.kind === 'error' && (
         <Stack spacing={2}>
           <Typography role="alert" color="error">
@@ -170,12 +177,17 @@ function Receipt({ duty }: { duty: Duty }) {
 
 function Choices({
   list,
+  previousDayLabel,
   onRecord,
 }: {
   list: TodayRecordableList;
+  previousDayLabel?: string;
   onRecord: (choice: SelectableDuty) => void;
 }) {
   const { selectable, notSelectable } = list;
+  const emptyLabel = previousDayLabel
+    ? `${previousDayLabel}は担当のお手伝いがありません`
+    : '今日は担当のお手伝いがありません';
   return (
     <Stack spacing={2}>
       {selectable.length > 0 ? (
@@ -195,9 +207,7 @@ function Choices({
         </>
       ) : (
         <Typography role="status">
-          {notSelectable.length
-            ? '未完了のお手伝いはありません'
-            : '今日は担当のお手伝いがありません'}
+          {notSelectable.length ? '未完了のお手伝いはありません' : emptyLabel}
         </Typography>
       )}
       {notSelectable.map((item) => (

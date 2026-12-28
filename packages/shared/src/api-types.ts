@@ -214,6 +214,7 @@ export interface NotSelectableDuty {
 
 /** 今日の担当の一覧（LINE と GET /v1/duties/today で共用） */
 export interface TodayRecordableList {
+  date?: string;
   selectable: SelectableDuty[];
   notSelectable: NotSelectableDuty[];
 }
