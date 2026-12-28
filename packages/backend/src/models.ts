@@ -130,6 +130,7 @@ export interface Family {
   /** DynamoDB で設定する日次通知の有効フラグ。未設定は有効。 */
   dailyReminderEnabled?: boolean;
   monthlySummaryEnabled?: boolean;
+  nfcDayCutoffHour?: number;
 }
 
 /** お知らせ先のグループ（entities.md の NotificationGroup）。日時は UTC の ISO 8601。groupName は受け取れなければ空。 */

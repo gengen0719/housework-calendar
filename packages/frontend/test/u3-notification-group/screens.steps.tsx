@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describeFeature, loadFeature } from '@amiceli/vitest-cucumber';
 import { expect, vi } from 'vitest';
-import { MESSAGES, NOTIFICATION_GROUP_HOWTO } from '@housework/shared';
+import { DEFAULT_NFC_DAY_CUTOFF_HOUR, MESSAGES, NOTIFICATION_GROUP_HOWTO } from '@housework/shared';
 import { App } from '../../src/App';
 import { FAKE_SESSION_TOKEN } from '../fixtures/fakeSecrets';
 import { defaultCalendarResponse } from '../u5-assignment-calendar/helpers/calendarStub';
@@ -57,6 +57,9 @@ function installFakeApi(): void {
         return respond(200, [{ ...HANAKO, role: 'admin' }]);
       }
       if (method === 'GET' && input === '/v1/family/invitation') return respond(200, null);
+      if (method === 'GET' && input === '/v1/family/nfc-settings') {
+        return respond(200, { dayCutoffHour: DEFAULT_NFC_DAY_CUTOFF_HOUR });
+      }
       if (input === SUMMARY_SETTINGS) {
         if (method === 'PUT') {
           const body = JSON.parse(String(init?.body)) as { enabled: boolean };

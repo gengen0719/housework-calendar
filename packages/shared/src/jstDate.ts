@@ -4,6 +4,8 @@
  * 日付は `YYYY-MM-DD`、月は `YYYY-MM` の文字列で扱う。
  */
 
+import { DEFAULT_NFC_DAY_CUTOFF_HOUR } from './api-types';
+
 /** 整形のインスタンスはモジュールの先頭で 1 つだけ作る（呼ぶたびに作らない） */
 const JST_FORMAT = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Tokyo',
@@ -31,6 +33,11 @@ export function jstDateOf(at: Date): string {
   const parts = JST_FORMAT.formatToParts(at);
   const pick = (type: string): string => parts.find((part) => part.type === type)?.value ?? '';
   return `${pick('year')}-${pick('month')}-${pick('day')}`;
+}
+
+/** NFC で記録する担当の日付。日本時間の締め時刻より前は前日。 */
+export function nfcDutyDateOf(at: Date, dayCutoffHour = DEFAULT_NFC_DAY_CUTOFF_HOUR): string {
+  return jstDateOf(new Date(at.getTime() - dayCutoffHour * 3_600_000));
 }
 
 /**

@@ -1,10 +1,12 @@
 import { vi } from 'vitest';
+import { DEFAULT_NFC_DAY_CUTOFF_HOUR } from '@housework/shared';
 import type {
   AssignmentView,
   CalendarChild,
   ChoreType,
   Duty,
   MonthCalendar,
+  NfcSettings,
 } from '@housework/shared';
 import {
   FAKE_CHILD_USER_ID_1,
@@ -53,6 +55,7 @@ interface FakeState {
   role: 'admin' | 'child';
   /** 裏側の「今日」（日本時間） */
   today: string;
+  nfcSettings: NfcSettings;
   choreTypes: ChoreType[];
   calendars: Record<string, MonthCalendar>;
   assignments: Record<string, AssignmentView>;
@@ -76,6 +79,7 @@ export const fake: FakeState = {
   calls: [],
   role: 'admin',
   today: '2026-11-15',
+  nfcSettings: { dayCutoffHour: DEFAULT_NFC_DAY_CUTOFF_HOUR },
   choreTypes: [],
   calendars: {},
   assignments: {},
@@ -92,6 +96,7 @@ export function resetFake(): void {
   fake.calls = [];
   fake.role = 'admin';
   fake.today = '2026-11-15';
+  fake.nfcSettings = { dayCutoffHour: DEFAULT_NFC_DAY_CUTOFF_HOUR };
   fake.choreTypes = [
     choreType({ choreTypeId: DISHES_ID, name: '皿洗い' }),
     choreType({ choreTypeId: GARBAGE_ID, name: 'ごみ出し' }),
@@ -201,6 +206,13 @@ export function installFakeApi(): void {
       }
       if (method === 'GET' && input === '/v1/family/invitation') return respond(200, null);
       if (method === 'GET' && input === '/v1/family/notification-group') return respond(200, null);
+      if (method === 'GET' && input === '/v1/family/nfc-settings') {
+        return respond(200, fake.nfcSettings);
+      }
+      if (method === 'PUT' && input === '/v1/family/nfc-settings') {
+        fake.nfcSettings = body as NfcSettings;
+        return respond(200, fake.nfcSettings);
+      }
       if (method === 'GET' && input === '/v1/chore-types') {
         return respond(200, [
           ...fake.choreTypes.filter((c) => c.active),

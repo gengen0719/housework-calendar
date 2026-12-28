@@ -63,6 +63,18 @@ export async function setMonthlySummaryEnabled(familyId: string, enabled: boolea
   );
 }
 
+export async function setNfcDayCutoffHour(familyId: string, dayCutoffHour: number): Promise<void> {
+  await docClient.send(
+    new UpdateCommand({
+      TableName: tables.families(),
+      Key: { familyId },
+      UpdateExpression: 'SET nfcDayCutoffHour = :hour',
+      ConditionExpression: 'attribute_exists(familyId)',
+      ExpressionAttributeValues: { ':hour': dayCutoffHour },
+    }),
+  );
+}
+
 export type CreateWithAdminResult = 'created' | 'conflict';
 
 /**

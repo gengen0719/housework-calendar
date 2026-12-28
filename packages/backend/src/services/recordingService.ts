@@ -47,6 +47,8 @@ export interface RecordDutyOptions {
   todayOnly: boolean;
   /** 要求の入口で 1 回だけ取った時刻。日本時間の今日と recordedAt の元 */
   now: Date;
+  /** 今日だけ記録する場合の対象日。省略時は日本時間の今日 */
+  today?: string;
   /** ログの印（line か api）。動きは変えない */
   route: 'line' | 'api';
 }
@@ -114,7 +116,7 @@ function judge(
   ctx: FamilyContext,
   version: number,
   options: RecordDutyOptions,
-  today: string,
+  calendarToday: string,
 ): Verdict {
   if (!found) return { kind: 'reject', reason: 'NOT_FOUND' }; // 1
   const { duty, confirmed } = found;
@@ -127,8 +129,8 @@ function judge(
   }
   if (confirmed) return { kind: 'reject', reason: 'MONTH_CONFIRMED' }; // 4
   if (duty.status === 'skipped') return { kind: 'reject', reason: 'DUTY_SKIPPED_BY_ADMIN' }; // 5
-  if (duty.date > today) return { kind: 'reject', reason: 'FUTURE_DUTY' }; // 6
-  if (options.todayOnly && duty.date !== today) {
+  if (duty.date > calendarToday) return { kind: 'reject', reason: 'FUTURE_DUTY' }; // 6
+  if (options.todayOnly && duty.date !== (options.today ?? calendarToday)) {
     return { kind: 'reject', reason: 'NOT_TODAY_DUTY' }; // 7
   }
   if (duty.version !== version) return { kind: 'reject', reason: 'DUTY_CHANGED' }; // 8
@@ -147,7 +149,7 @@ export async function recordDuty(
   version: number | (() => number),
   options: RecordDutyOptions,
 ): Promise<RecordResult> {
-  const today = jstDateOf(options.now);
+  const calendarToday = jstDateOf(options.now);
   // version は担当の 404 のあとに解決する（本文の 422 は担当の 404 より後。NFR4.60、reliability-design.md の 3.）。
   // 関数なら 1 回だけ呼んで覚える（やり直しでも同じ値。見せた時点の version のまま）。
   let wantedVersion: number | undefined;
@@ -164,7 +166,7 @@ export async function recordDuty(
       logRejected(ctx, dutyId, options.route, 'NOT_FOUND');
       return { ok: false, reason: 'NOT_FOUND' };
     }
-    const verdict = judge(found, ctx, resolveVersion(), options, today);
+    const verdict = judge(found, ctx, resolveVersion(), options, calendarToday);
     if (verdict.kind === 'reject') {
       logRejected(ctx, dutyId, options.route, verdict.reason);
       return { ok: false, reason: verdict.reason };

@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiFailure, getMonthlySummarySettings } from '../../src/api/client';
+import { DEFAULT_NFC_DAY_CUTOFF_HOUR } from '@housework/shared';
+import { ApiFailure, getMonthlySummarySettings, getNfcSettings } from '../../src/api/client';
 import type { Authorized } from '../../src/hooks/useSession';
 import { FamilySettingsPage } from '../../src/pages/FamilySettingsPage';
 import { InvitationPage } from '../../src/pages/InvitationPage';
@@ -17,6 +18,7 @@ function scripted(results: unknown[]): Authorized {
   let index = 0;
   return (async (operation) => {
     if (operation === getMonthlySummarySettings) return { enabled: true };
+    if (operation === getNfcSettings) return { dayCutoffHour: DEFAULT_NFC_DAY_CUTOFF_HOUR };
     const result = results[index++];
     if (result instanceof Error) throw result;
     return result;
