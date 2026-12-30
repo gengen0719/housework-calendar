@@ -269,6 +269,7 @@ export async function watchdog(now: number): Promise<boolean> {
 }
 /** 清掃が止まった日も取り直せるカーソル。24時間を過ぎた読取は別途拒否する。 */
 export async function cleanup(now: number): Promise<void> {
+  let stage = 'getCursor';
   try {
     const key = { pk: 'OPS#cleanup', sk: 'META' };
     const saved = await docClient.send(
@@ -281,24 +282,32 @@ export async function cleanup(now: number): Promise<void> {
         : jstDateOf(new Date(now - 2 * 86400000));
     const today = jstDateOf(new Date(now));
     for (let pages = 0; date <= today && pages < 40; pages++) {
+      stage = 'listPayloads';
       const rows = await listPayloads(date);
       for (const row of rows) {
         if (now - row.scheduledAt >= 23 * 3600000) {
-          if (now - row.scheduledAt >= 24 * 3600000) await operationalAlert('notify', 'cleanup');
+          if (now - row.scheduledAt >= 24 * 3600000) {
+            stage = 'alertOverduePayload';
+            await operationalAlert('notify', 'cleanup');
+          }
+          stage = 'deletePayload';
           await deletePayload(row.scheduledDate, row.dispatchKey);
         }
       }
       const tomorrow = jstDateOf(new Date(Date.parse(`${date}T00:00:00+09:00`) + 86400000));
       // 当日と前日は次の回も読む。失敗なら進めない。
-      if (date < jstDateOf(new Date(now - 86400000)))
+      if (date < jstDateOf(new Date(now - 86400000))) {
+        stage = 'saveCursor';
         await docClient.send(
           new PutCommand({ TableName: dispatchTable(), Item: { ...key, date: tomorrow } }),
           options(),
         );
+      }
       date = tomorrow;
     }
     // TTLだけに任せず、日別ポインタのQueryで35日を過ぎた送信記録を明示削除。
-    for (const date of [jstDateOf(new Date(now - 86400000)), jstDateOf(new Date(now))])
+    for (const date of [jstDateOf(new Date(now - 86400000)), today]) {
+      stage = 'listExpiryPointers';
       for (const row of await listMetadataPartition(`EXPIRY#${date}`)) {
         if (
           typeof row.targetPk !== 'string' ||
@@ -308,15 +317,18 @@ export async function cleanup(now: number): Promise<void> {
         )
           continue;
         try {
+          stage = 'deleteDispatch';
           await docClient.send(
             new DeleteCommand({
               TableName: dispatchTable(),
               Key: { pk: row.targetPk, sk: row.targetSk },
-              ConditionExpression: 'attribute_not_exists(pk) OR ttl <= :now',
+              ConditionExpression: 'attribute_not_exists(pk) OR #ttl <= :now',
+              ExpressionAttributeNames: { '#ttl': 'ttl' },
               ExpressionAttributeValues: { ':now': Math.floor(now / 1000) },
             }),
             options(),
           );
+          stage = 'deleteExpiryPointer';
           await docClient.send(
             new DeleteCommand({ TableName: dispatchTable(), Key: { pk: row.pk, sk: row.sk } }),
             options(),
@@ -325,7 +337,9 @@ export async function cleanup(now: number): Promise<void> {
           if (!conditionalFailure(e)) throw e;
         }
       }
-  } catch {
+    }
+  } catch (error) {
+    logger.error({ event: 'NOTIFY_CLEANUP_FAILED', stage, causeCode: failureCode(error) });
     await operationalAlert('notify', 'cleanup');
     throw new Error('CLEANUP_FAILED');
   }

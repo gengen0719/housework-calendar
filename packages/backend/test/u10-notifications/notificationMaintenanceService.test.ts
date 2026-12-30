@@ -469,6 +469,64 @@ describe('本文の清掃', () => {
     expect(list.mock.calls[0]?.[0]).toBe('2027-01-27');
   });
 });
+describe('期限切れ送信記録の清掃', () => {
+  const now = Date.parse('2027-01-31T08:00:00Z');
+  const expiryPk = 'EXPIRY#2027-01-31';
+  const pointer = { pk: expiryPk, sk: 'pointer', targetPk: 'F#family', targetSk: 'dispatch' };
+
+  beforeEach(() => {
+    doc.on(GetCommand).resolves({ Item: { date: '2027-01-30' } });
+    vi.spyOn(bodies, 'listPayloads').mockResolvedValue([]);
+  });
+
+  it('削除ポインタがあれば予約語を別名で参照して送信記録を削除する', async () => {
+    doc.on(QueryCommand, { ExpressionAttributeValues: { ':pk': expiryPk } }).resolves({
+      Items: [pointer],
+    });
+    doc.on(DeleteCommand).resolves({});
+
+    await cleanup(now);
+
+    expect(doc.commandCalls(DeleteCommand).map(({ args }) => args[0].input)).toEqual([
+      {
+        TableName: 'dispatches',
+        Key: { pk: pointer.targetPk, sk: pointer.targetSk },
+        ConditionExpression: 'attribute_not_exists(pk) OR #ttl <= :now',
+        ExpressionAttributeNames: { '#ttl': 'ttl' },
+        ExpressionAttributeValues: { ':now': Math.floor(now / 1000) },
+      },
+      { TableName: 'dispatches', Key: { pk: pointer.pk, sk: pointer.sk } },
+    ]);
+  });
+
+  it('削除ポインタがなければ削除しない', async () => {
+    await cleanup(now);
+    expect(doc.commandCalls(DeleteCommand)).toHaveLength(0);
+  });
+
+  it.each([
+    ['ValidationException', 'ValidationException'],
+    [FAKE_U10_RETRY_KEY, 'UNKNOWN'],
+  ])(
+    '送信記録の削除失敗時は工程と許可された原因コードだけを記録する (%s)',
+    async (name, causeCode) => {
+      const log = vi.spyOn(logger, 'error').mockImplementation(() => {});
+      doc.on(QueryCommand, { ExpressionAttributeValues: { ':pk': expiryPk } }).resolves({
+        Items: [pointer],
+      });
+      doc.on(DeleteCommand).rejects(Object.assign(new Error(FAKE_U10_RETRY_KEY), { name }));
+
+      await expect(cleanup(now)).rejects.toThrow('CLEANUP_FAILED');
+      expect(log).toHaveBeenCalledExactlyOnceWith({
+        event: 'NOTIFY_CLEANUP_FAILED',
+        stage: 'deleteDispatch',
+        causeCode,
+      });
+      expect(doc.commandCalls(DeleteCommand)).toHaveLength(1);
+      expect(alert.operationalAlert).toHaveBeenCalledExactlyOnceWith('notify', 'cleanup');
+    },
+  );
+});
 describe('メタデータだけのバックアップ', () => {
   const now = Date.parse('2027-01-31T08:00:00Z');
   const own = {
