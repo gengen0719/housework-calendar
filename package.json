@@ -20,7 +20,7 @@
     "secrets:scan": "bash scripts/secrets-scan.sh"
   },
   "devDependencies": {
-    "@amiceli/vitest-cucumber": "8.0.0",
+    "@amiceli/vitest-cucumber": "8.0.1",
     "@eslint/js": "9.39.5",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
