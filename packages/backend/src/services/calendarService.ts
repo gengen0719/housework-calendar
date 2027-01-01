@@ -64,6 +64,7 @@ export type SaveAssignmentFailure =
 export type SaveAssignmentOutcome = Ok<MonthCalendar> | SaveAssignmentFailure;
 
 export interface SaveAssignmentOptions {
+  perfectCompletionBonus?: number | undefined;
   /** 保存の時刻（createdAt・updatedAt に書く）。省略すると今 */
   now?: Date;
   /** Lambda の残り時間（ミリ秒）。省略すると見ない */
@@ -216,6 +217,7 @@ function assignmentItems(
   ctx: FamilyContext,
   month: string,
   rules: readonly AssignmentRuleRecord[],
+  perfectCompletionBonus: number,
   now: Date,
 ): TransactItems {
   const choreTypeIds = calendarRepository.choreTypeIdsOf(rules);
@@ -223,6 +225,7 @@ function assignmentItems(
     familyId: ctx.familyId,
     month,
     rules: rules.map((rule) => ({ ...rule })),
+    ...(perfectCompletionBonus > 0 ? { perfectCompletionBonus } : {}),
     ...(choreTypeIds ? { choreTypeIds } : {}),
     updatedAt: now.toISOString(),
     updatedByUserId: ctx.userId,
@@ -281,6 +284,7 @@ export async function saveAssignment(
 ): Promise<SaveAssignmentOutcome> {
   const now = options.now ?? new Date();
   const newId = options.newId ?? randomUUID;
+  const perfectCompletionBonus = options.perfectCompletionBonus ?? 0;
   const rules = normalizeRules(inputRules);
   const childUserIds = [...new Set(rules.map((rule) => rule.childUserId))];
   const progress: Progress = { written: 0, total: 0, created: 0, changed: 0, deleted: 0 };
@@ -327,6 +331,7 @@ export async function saveAssignment(
         month,
         plan.operations,
         rules,
+        perfectCompletionBonus,
         existing,
         now,
         progress,
@@ -373,13 +378,17 @@ async function writePlan(
   month: string,
   operations: readonly DutyOperation[],
   rules: readonly AssignmentRuleRecord[],
+  perfectCompletionBonus: number,
   existing: AssignmentRecord | undefined,
   now: Date,
   progress: Progress,
   options: SaveAssignmentOptions,
 ): Promise<'written' | 'conflict' | 'out-of-time'> {
   const chunks = splitIntoChunks(operations);
-  const needsAssignmentWrite = existing === undefined || !sameRules(existing.rules, rules);
+  const needsAssignmentWrite =
+    existing === undefined ||
+    !sameRules(existing.rules, rules) ||
+    (existing.perfectCompletionBonus ?? 0) !== perfectCompletionBonus;
   progress.total = chunks.length + (needsAssignmentWrite ? 1 : 0);
   const outOfTime = (): boolean =>
     options.remainingTimeMs !== undefined && options.remainingTimeMs() < MIN_REMAINING_MS;
@@ -399,7 +408,7 @@ async function writePlan(
   if (needsAssignmentWrite) {
     if (outOfTime()) return 'out-of-time';
     const outcome = await calendarRepository.writeTransaction(
-      assignmentItems(ctx, month, rules, now),
+      assignmentItems(ctx, month, rules, perfectCompletionBonus, now),
     );
     if (outcome === 'conflict') return 'conflict';
     progress.written++;
@@ -414,6 +423,7 @@ export async function getAssignment(ctx: FamilyContext, month: string): Promise<
     month,
     rules: record ? normalizeRules(record.rules) : [],
     exists: record !== undefined,
+    perfectCompletionBonus: record?.perfectCompletionBonus ?? 0,
   };
 }
 

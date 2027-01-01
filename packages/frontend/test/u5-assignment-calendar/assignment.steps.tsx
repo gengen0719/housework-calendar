@@ -321,7 +321,10 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
         await screen.findByTestId('calendar-grid');
         expect(screen.queryByTestId('assignment-page')).toBeNull();
         const [put] = putCalls();
-        expect(put?.body).toEqual({ rules: [rule(DISHES_ID, TARO.userId, [MONDAY, THURSDAY])] });
+        expect(put?.body).toEqual({
+          rules: [rule(DISHES_ID, TARO.userId, [MONDAY, THURSDAY])],
+          perfectCompletionBonus: 0,
+        });
         expect(put?.headers.get('Authorization')).toBe('Bearer session-token-1');
         expect(screen.getByTestId('calendar-grid')).toHaveTextContent('皿洗い=太郎(未)');
         fireEvent.click(screen.getByTestId('family-menu-button'));
@@ -416,6 +419,9 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
       });
       When('「皿洗い」に太郎さんの月曜の行を足して「保存」を押す', () => {
         addRow('皿洗い', TARO, [MONDAY]);
+        fireEvent.change(screen.getByTestId('perfect-completion-bonus-input'), {
+          target: { value: '500' },
+        });
         pressSave();
       });
       Then(
@@ -429,7 +435,10 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
               .map((i) => i.textContent),
           ).toEqual(['11月22日 皿洗い: 太郎 → 次郎', '11月29日 皿洗い: 次郎 → なし']);
           expect(putCalls()).toHaveLength(1);
-          expect(putCalls()[0]?.body).toEqual({ rules: [rule(DISHES_ID, TARO.userId, [MONDAY])] });
+          expect(putCalls()[0]?.body).toEqual({
+            rules: [rule(DISHES_ID, TARO.userId, [MONDAY])],
+            perfectCompletionBonus: 500,
+          });
         },
       );
       And(
@@ -441,6 +450,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
           expect(putCalls()[1]?.body).toEqual({
             rules: [rule(DISHES_ID, TARO.userId, [MONDAY])],
             confirmedChangesHash: FAKE_CHANGES_HASH,
+            perfectCompletionBonus: 500,
           });
           expect(screen.queryByTestId('overwrite-dialog')).toBeNull();
         },

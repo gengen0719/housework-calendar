@@ -1,4 +1,10 @@
-import { ASSIGNMENT_MAX_CHORE_TYPES, jstDateOf, type MonthCalendar } from '@housework/shared';
+import {
+  ASSIGNMENT_MAX_CHORE_TYPES,
+  PERFECT_COMPLETION_BONUS_MAX,
+  PERFECT_COMPLETION_BONUS_MIN,
+  jstDateOf,
+  type MonthCalendar,
+} from '@housework/shared';
 import { z } from 'zod';
 import { ApiError } from '../../lib/errors';
 import { requireAdmin } from '../../middleware/requireAdmin';
@@ -24,6 +30,12 @@ export const assignmentBodySchema = z.object({
     .refine(
       (rows) => new Set(rows.map((row) => row.choreTypeId)).size <= ASSIGNMENT_MAX_CHORE_TYPES,
     ),
+  perfectCompletionBonus: z
+    .number()
+    .int()
+    .min(PERFECT_COMPLETION_BONUS_MIN)
+    .max(PERFECT_COMPLETION_BONUS_MAX)
+    .optional(),
   confirmedChangesHash: z
     .string()
     .regex(/^[0-9a-f]{64}$/)
@@ -60,6 +72,7 @@ export async function saveAssignment(
     jstDateOf(context.now),
     {
       now: context.now,
+      perfectCompletionBonus: parsed.data.perfectCompletionBonus,
       ...(context.remainingTimeMs ? { remainingTimeMs: context.remainingTimeMs } : {}),
     },
   );

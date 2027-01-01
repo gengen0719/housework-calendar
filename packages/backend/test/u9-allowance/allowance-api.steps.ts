@@ -387,7 +387,15 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
       // AllowanceMonthView の項目
       const viewKeys = Object.keys(body).sort();
       expect(viewKeys).toEqual(
-        ['allowances', 'confirmed', 'firstMonth', 'lastMonth', 'month', 'today'].sort(),
+        [
+          'allowances',
+          'confirmed',
+          'firstMonth',
+          'lastMonth',
+          'month',
+          'perfectCompletionBonus',
+          'today',
+        ].sort(),
       );
       // Allowance の項目（管理者・LINE の ID・家族 ID が入らない）
       const allowanceKeys = Object.keys(body.allowances[0] ?? {}).sort();
@@ -399,6 +407,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
           'displayName',
           'lines',
           'month',
+          'perfectCompletionBonus',
           'progress',
           'total',
         ].sort(),

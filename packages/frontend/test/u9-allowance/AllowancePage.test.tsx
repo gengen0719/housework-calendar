@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AllowancePage } from '../../src/pages/AllowancePage';
 import { FAKE_CHILD_USER_ID_1 } from '../fixtures/fakeSecrets';
@@ -102,6 +102,26 @@ describe('お小遣いの表示の境目', () => {
     show(value);
     expect(await screen.findByText('皿洗い 0円 x 8回 = 0円')).toBeVisible();
     expect(screen.queryByText(/記録はまだ/)).toBeNull();
+  });
+  it('設定額は月に表示し、獲得額は達成した子供の内訳だけに表示する', async () => {
+    const value = view({ perfectCompletionBonus: 500 });
+    value.allowances[0] = {
+      ...value.allowances[0]!,
+      perfectCompletionBonus: 500,
+      progress: { done: 1, skipped: 0, todo: 0, swappedOut: 0 },
+      lines: [],
+      total: 500,
+    };
+    value.allowances[1]!.perfectCompletionBonus = 0;
+    show(value);
+    expect(await screen.findByText('この月の完全達成ボーナス 500円')).toBeVisible();
+    const heading = screen.getByRole('heading', { name: '太郎 500円' });
+    const earned = within(heading.closest('section')!);
+    expect(earned.getByText('完全達成ボーナス 500円')).toBeVisible();
+    expect(earned.queryByText(/記録はまだ/)).not.toBeInTheDocument();
+    const unearned = screen.getByRole('heading', { name: '次郎 0円' }).closest('section')!;
+    expect(within(unearned).queryByText(/完全達成ボーナス/)).not.toBeInTheDocument();
+    expect(within(unearned).getByText(/記録はまだ/)).toBeVisible();
   });
   it('単価が違う内訳は別々に出す', async () => {
     const value = view();

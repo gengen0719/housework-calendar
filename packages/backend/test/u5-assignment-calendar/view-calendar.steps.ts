@@ -447,8 +447,14 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
         month: '2027-01',
         rules: [rule('dishes', 'taro', [MONDAY, THURSDAY])],
         exists: true,
+        perfectCompletionBonus: 0,
       });
-      expect(february).toEqual({ month: '2027-02', rules: [], exists: false });
+      expect(february).toEqual({
+        month: '2027-02',
+        rules: [],
+        exists: false,
+        perfectCompletionBonus: 0,
+      });
     });
   });
 });

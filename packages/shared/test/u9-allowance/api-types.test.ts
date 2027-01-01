@@ -26,7 +26,14 @@ describe('共有パッケージ: U9 の型（許可した項目と完全に一�
 
   it('Allowance の項目が許可した一覧と一致し、LINE の ID・役割・家族 ID・管理者の情報がない', () => {
     expectTypeOf<keyof Allowance>().toEqualTypeOf<
-      'childUserId' | 'displayName' | 'current' | 'month' | 'lines' | 'adjustments' | 'total'
+      | 'childUserId'
+      | 'displayName'
+      | 'current'
+      | 'month'
+      | 'lines'
+      | 'adjustments'
+      | 'perfectCompletionBonus'
+      | 'total'
     >();
     expectTypeOf<Allowance['lines']>().toEqualTypeOf<AllowanceChoreLine[]>();
     expectTypeOf<Allowance['adjustments']>().toEqualTypeOf<AllowanceAdjustmentLine[]>();
@@ -36,7 +43,13 @@ describe('共有パッケージ: U9 の型（許可した項目と完全に一�
 
   it('AllowanceMonthView の項目が許可した一覧と一致する', () => {
     expectTypeOf<keyof AllowanceMonthView>().toEqualTypeOf<
-      'month' | 'confirmed' | 'today' | 'firstMonth' | 'lastMonth' | 'allowances'
+      | 'month'
+      | 'confirmed'
+      | 'today'
+      | 'firstMonth'
+      | 'lastMonth'
+      | 'perfectCompletionBonus'
+      | 'allowances'
     >();
     expectTypeOf<AllowanceMonthView['allowances']>().toEqualTypeOf<
       (Allowance & { progress: AllowanceProgress })[]
