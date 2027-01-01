@@ -41,6 +41,10 @@ export const colors = {
   reviewRevertButtonText: '#ffffff',
   /** 確認ダイアログの注意の文字の色（U7。「お小遣いの回数から外れます」「未の担当が N 件あります」） */
   reviewNoteText: '#8a4b00',
+  bonusChallengeText: '#693800',
+  bonusChallengeBackground: '#ffdf84',
+  bonusAchievedText: '#ffffff',
+  bonusAchievedBackground: '#08734e',
 } as const;
 
 /** 文字の色と背景の色の組（色の差を単体テストで確かめる） */
@@ -74,6 +78,8 @@ export const textBackgroundPairs: ReadonlyArray<readonly [string, string, string
   ['操作ボタン（進める）の文字 / ボタン', colors.reviewActionButtonText, colors.reviewActionButton],
   ['操作ボタン（戻す）の文字 / ボタン', colors.reviewRevertButtonText, colors.reviewRevertButton],
   ['確認ダイアログの注意の文字 / ダイアログ', colors.reviewNoteText, colors.dialogBackground],
+  ['完全達成ボーナス（挑戦中）', colors.bonusChallengeText, colors.bonusChallengeBackground],
+  ['完全達成ボーナス（獲得）', colors.bonusAchievedText, colors.bonusAchievedBackground],
 ];
 
 const touchTarget = { minWidth: MIN_TOUCH_TARGET_PX, minHeight: MIN_TOUCH_TARGET_PX };

@@ -103,26 +103,60 @@ describe('お小遣いの表示の境目', () => {
     expect(await screen.findByText('皿洗い 0円 x 8回 = 0円')).toBeVisible();
     expect(screen.queryByText(/記録はまだ/)).toBeNull();
   });
-  it('設定額は月に表示し、獲得額は達成した子供の内訳だけに表示する', async () => {
-    const value = view({ perfectCompletionBonus: 500 });
+  it('獲得したボーナスは本人のカードの目立つバナーと内訳に表示する', async () => {
+    const value = view();
     value.allowances[0] = {
       ...value.allowances[0]!,
       perfectCompletionBonus: 500,
+      perfectCompletionBonusTarget: 500,
       progress: { done: 1, skipped: 0, todo: 0, swappedOut: 0 },
       lines: [],
       total: 500,
     };
     value.allowances[1]!.perfectCompletionBonus = 0;
     show(value);
-    expect(await screen.findByText('この月の完全達成ボーナス 500円')).toBeVisible();
-    const heading = screen.getByRole('heading', { name: '太郎 500円' });
+    const heading = await screen.findByRole('heading', { name: '太郎 500円' });
     const earned = within(heading.closest('section')!);
+    const banner = within(earned.getByTestId('bonus-banner'));
+    expect(banner.getByRole('heading', { name: '完全達成ボーナス獲得！ +500円' })).toBeVisible();
+    expect(banner.getByText('全部やりきったね！すごい！')).toBeVisible();
     expect(earned.getByText('完全達成ボーナス 500円')).toBeVisible();
     expect(earned.queryByText(/記録はまだ/)).not.toBeInTheDocument();
     const unearned = screen.getByRole('heading', { name: '次郎 0円' }).closest('section')!;
     expect(within(unearned).queryByText(/完全達成ボーナス/)).not.toBeInTheDocument();
     expect(within(unearned).getByText(/記録はまだ/)).toBeVisible();
   });
+  it('挑戦中は本人の設定額と、あと何回で獲得できるかを表示する', async () => {
+    const value = view();
+    value.allowances[0]!.perfectCompletionBonusTarget = 500;
+    value.allowances[0]!.progress = { done: 12, skipped: 0, todo: 3, swappedOut: 0 };
+    value.allowances[1]!.perfectCompletionBonusTarget = 750;
+    show(value);
+    const [first, second] = await screen.findAllByTestId('bonus-banner');
+    expect(
+      within(first!).getByRole('heading', { name: '完全達成で +500円 ボーナス！' }),
+    ).toBeVisible();
+    expect(within(first!).getByText('あと 3 回、ぜんぶ達成してゲットしよう！')).toBeVisible();
+    expect(
+      within(second!).getByRole('heading', { name: '完全達成で +750円 ボーナス！' }),
+    ).toBeVisible();
+    expect(
+      within(second!).getByText('今月のお手伝いをぜんぶ達成するとゲットできるよ！'),
+    ).toBeVisible();
+  });
+  it.each(['skipped', 'swappedOut'] as const)(
+    '%s があると今月は対象外と表示する',
+    async (missed) => {
+      const value = view();
+      value.allowances[0]!.perfectCompletionBonusTarget = 500;
+      value.allowances[0]!.progress = { done: 12, skipped: 0, todo: 1, swappedOut: 0, [missed]: 1 };
+      show(value);
+      const banner = within(await screen.findByTestId('bonus-banner'));
+      expect(banner.getByRole('heading', { name: '完全達成ボーナス 500円' })).toBeVisible();
+      expect(banner.getByText('今月は対象外（来月またチャレンジしよう！）')).toBeVisible();
+      expect(screen.queryByText(/あと.*ぜんぶ達成/)).toBeNull();
+    },
+  );
   it('単価が違う内訳は別々に出す', async () => {
     const value = view();
     const child = value.allowances[0]!;

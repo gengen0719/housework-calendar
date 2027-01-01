@@ -370,14 +370,13 @@ export async function getAllowances(
   options: GetAllowancesOptions = {},
 ): Promise<Allowance[]> {
   const computed = await compute(ctx, month, options);
-  const configuredBonus = computed.monthItems.assignment?.perfectCompletionBonus ?? 0;
-  const allowances =
-    configuredBonus > 0
-      ? (await withProgress(computed, ctx.familyId)).map(({ progress, ...child }) => ({
-          ...child,
-          ...earnedBonus(child, progress, configuredBonus),
-        }))
-      : computed.allowances;
+  const bonuses = computed.monthItems.assignment?.perfectCompletionBonuses ?? {};
+  const allowances = computed.allowances.some((child) => (bonuses[child.childUserId] ?? 0) > 0)
+    ? (await withProgress(computed, ctx.familyId)).map(({ progress, ...child }) => ({
+        ...child,
+        ...earnedBonus(child, progress, bonuses[child.childUserId] ?? 0),
+      }))
+    : computed.allowances;
   if (options.emitLogs !== false) computed.emit();
   return allowances;
 }
@@ -440,17 +439,20 @@ export async function getAllowanceMonthView(
 ): Promise<AllowanceMonthView> {
   const computed = await compute(ctx, month, options);
   const range = deriveRange(computed.familyCreatedAt, options.today);
-  const configuredBonus = computed.monthItems.assignment?.perfectCompletionBonus ?? 0;
-  const allowances = (await withProgress(computed, ctx.familyId)).map((child) => ({
-    ...child,
-    ...earnedBonus(child, child.progress, configuredBonus),
-  }));
+  const bonuses = computed.monthItems.assignment?.perfectCompletionBonuses ?? {};
+  const allowances = (await withProgress(computed, ctx.familyId)).map((child) => {
+    const target = bonuses[child.childUserId] ?? 0;
+    return {
+      ...child,
+      ...earnedBonus(child, child.progress, target),
+      perfectCompletionBonusTarget: target,
+    };
+  });
   if (options.emitLogs !== false) computed.emit();
   return {
     month,
     confirmed: computed.confirmed,
     today: options.today,
-    perfectCompletionBonus: configuredBonus,
     firstMonth: range.firstMonth,
     lastMonth: range.lastMonth,
     allowances,

@@ -64,7 +64,7 @@ export type SaveAssignmentFailure =
 export type SaveAssignmentOutcome = Ok<MonthCalendar> | SaveAssignmentFailure;
 
 export interface SaveAssignmentOptions {
-  perfectCompletionBonus?: number | undefined;
+  perfectCompletionBonuses?: Record<string, number> | undefined;
   /** 保存の時刻（createdAt・updatedAt に書く）。省略すると今 */
   now?: Date;
   /** Lambda の残り時間（ミリ秒）。省略すると見ない */
@@ -108,6 +108,7 @@ function judgeRequest(
   month: string,
   today: string,
   rules: readonly AssignmentRuleRecord[],
+  childUserIds: readonly string[],
   retried: boolean,
 ): SaveAssignmentFailure | undefined {
   const types = new Map(snapshot.choreTypes.map((type) => [type.choreTypeId, type]));
@@ -120,7 +121,7 @@ function judgeRequest(
   if (rules.some((rule) => types.get(rule.choreTypeId)?.active !== true)) {
     return { ok: false, reason: 'CHORE_TYPE_INACTIVE' };
   }
-  if (rules.some((rule) => !snapshot.children.has(rule.childUserId))) {
+  if (childUserIds.some((userId) => !snapshot.children.has(userId))) {
     return { ok: false, reason: 'NOT_FOUND' };
   }
   if (snapshot.month.state?.confirmed === true) return { ok: false, reason: 'MONTH_CONFIRMED' };
@@ -217,7 +218,7 @@ function assignmentItems(
   ctx: FamilyContext,
   month: string,
   rules: readonly AssignmentRuleRecord[],
-  perfectCompletionBonus: number,
+  perfectCompletionBonuses: Record<string, number>,
   now: Date,
 ): TransactItems {
   const choreTypeIds = calendarRepository.choreTypeIdsOf(rules);
@@ -225,7 +226,7 @@ function assignmentItems(
     familyId: ctx.familyId,
     month,
     rules: rules.map((rule) => ({ ...rule })),
-    ...(perfectCompletionBonus > 0 ? { perfectCompletionBonus } : {}),
+    ...(Object.keys(perfectCompletionBonuses).length > 0 ? { perfectCompletionBonuses } : {}),
     ...(choreTypeIds ? { choreTypeIds } : {}),
     updatedAt: now.toISOString(),
     updatedByUserId: ctx.userId,
@@ -237,6 +238,17 @@ function assignmentItems(
       .sort()
       .map((choreTypeId) => calendarRepository.buildChoreTypeGuard(ctx.familyId, choreTypeId)),
   ];
+}
+
+function normalizeBonuses(bonuses: Record<string, number> = {}): Record<string, number> {
+  return Object.fromEntries(Object.entries(bonuses).filter(([, amount]) => amount > 0));
+}
+
+function sameBonuses(a: Record<string, number>, b: Record<string, number>): boolean {
+  const entries = Object.entries(a);
+  return (
+    entries.length === Object.keys(b).length && entries.every(([id, amount]) => b[id] === amount)
+  );
 }
 
 /** 書き込みの進み具合（ログ用） */
@@ -284,9 +296,14 @@ export async function saveAssignment(
 ): Promise<SaveAssignmentOutcome> {
   const now = options.now ?? new Date();
   const newId = options.newId ?? randomUUID;
-  const perfectCompletionBonus = options.perfectCompletionBonus ?? 0;
+  const perfectCompletionBonuses = normalizeBonuses(options.perfectCompletionBonuses);
   const rules = normalizeRules(inputRules);
-  const childUserIds = [...new Set(rules.map((rule) => rule.childUserId))];
+  const childUserIds = [
+    ...new Set([
+      ...rules.map((rule) => rule.childUserId),
+      ...Object.keys(options.perfectCompletionBonuses ?? {}),
+    ]),
+  ];
   const progress: Progress = { written: 0, total: 0, created: 0, changed: 0, deleted: 0 };
   /** 最初の試行で、印が合った（または空だった）確かめの一覧。やり直しの部分集合の規則に使う（要求の間だけ持つ） */
   let confirmedKnown: HashedChange[] | undefined;
@@ -299,7 +316,7 @@ export async function saveAssignment(
   try {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const snapshot = await readSnapshot(ctx, month, childUserIds);
-      const rejected = judgeRequest(snapshot, month, today, rules, attempt > 0);
+      const rejected = judgeRequest(snapshot, month, today, rules, childUserIds, attempt > 0);
       if (rejected) return fail(rejected);
 
       const existing = snapshot.month.assignment;
@@ -331,7 +348,7 @@ export async function saveAssignment(
         month,
         plan.operations,
         rules,
-        perfectCompletionBonus,
+        perfectCompletionBonuses,
         existing,
         now,
         progress,
@@ -378,7 +395,7 @@ async function writePlan(
   month: string,
   operations: readonly DutyOperation[],
   rules: readonly AssignmentRuleRecord[],
-  perfectCompletionBonus: number,
+  perfectCompletionBonuses: Record<string, number>,
   existing: AssignmentRecord | undefined,
   now: Date,
   progress: Progress,
@@ -388,7 +405,7 @@ async function writePlan(
   const needsAssignmentWrite =
     existing === undefined ||
     !sameRules(existing.rules, rules) ||
-    (existing.perfectCompletionBonus ?? 0) !== perfectCompletionBonus;
+    !sameBonuses(normalizeBonuses(existing.perfectCompletionBonuses), perfectCompletionBonuses);
   progress.total = chunks.length + (needsAssignmentWrite ? 1 : 0);
   const outOfTime = (): boolean =>
     options.remainingTimeMs !== undefined && options.remainingTimeMs() < MIN_REMAINING_MS;
@@ -408,7 +425,7 @@ async function writePlan(
   if (needsAssignmentWrite) {
     if (outOfTime()) return 'out-of-time';
     const outcome = await calendarRepository.writeTransaction(
-      assignmentItems(ctx, month, rules, perfectCompletionBonus, now),
+      assignmentItems(ctx, month, rules, perfectCompletionBonuses, now),
     );
     if (outcome === 'conflict') return 'conflict';
     progress.written++;
@@ -423,7 +440,7 @@ export async function getAssignment(ctx: FamilyContext, month: string): Promise<
     month,
     rules: record ? normalizeRules(record.rules) : [],
     exists: record !== undefined,
-    perfectCompletionBonus: record?.perfectCompletionBonus ?? 0,
+    perfectCompletionBonuses: normalizeBonuses(record?.perfectCompletionBonuses),
   };
 }
 

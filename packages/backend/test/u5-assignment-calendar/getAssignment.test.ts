@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERFECT_COMPLETION_BONUS_MAX, type AssignmentView } from '@housework/shared';
 import { bodyOf } from '../u2-invitation/helpers/seed';
-import { CHILDREN, CHORES, seedAssignment, seedHousehold } from './helpers/seed';
+import { CHILDREN, CHORES, PEOPLE, seedAssignment, seedHousehold } from './helpers/seed';
 import {
   beginScenario,
   endScenario,
@@ -14,7 +14,7 @@ import {
   type ScenarioState,
 } from './helpers/scenario';
 import { callAs, calendarKey, assignmentSk } from './helpers/seed';
-import { FAKE_OTHER_FAMILY_ID } from '../fixtures/fakeSecrets';
+import { FAKE_ADMIN_USER_ID, FAKE_OTHER_FAMILY_ID } from '../fixtures/fakeSecrets';
 
 let state: ScenarioState;
 
@@ -37,7 +37,7 @@ describe('GET /v1/months/:month/assignment（今の割り当て）', () => {
       month: '2027-01',
       rules: [],
       exists: false,
-      perfectCompletionBonus: 0,
+      perfectCompletionBonuses: {},
     });
   });
 
@@ -51,7 +51,7 @@ describe('GET /v1/months/:month/assignment（今の割り当て）', () => {
     expect(bodyOf<AssignmentView>(response)).toEqual({
       month: '2027-01',
       exists: true,
-      perfectCompletionBonus: 0,
+      perfectCompletionBonuses: {},
       rules: [
         {
           choreTypeId: CHORES.dishes.choreTypeId,
@@ -67,31 +67,49 @@ describe('GET /v1/months/:month/assignment（今の割り当て）', () => {
     });
   });
 
-  it('行が 0 行の割り当ては exists が true', async () => {
+  it('行が 0 行の割り当ては exists が true で、旧形式のボーナスは読み込まない', async () => {
     seedAssignment(state.world.calendar, '2027-01', []);
+    const key = calendarKey(assignmentSk('2027-01'));
+    state.world.calendar.set(key, {
+      ...state.world.calendar.get(key),
+      perfectCompletionBonus: 500,
+    });
     const response = await callAs('mother', 'GET', path('2027-01'));
     expect(bodyOf<AssignmentView>(response)).toEqual({
       month: '2027-01',
       rules: [],
       exists: true,
-      perfectCompletionBonus: 0,
+      perfectCompletionBonuses: {},
     });
   });
 
   it('割り当て行を変更せずに完全達成ボーナスだけを保存・解除できる', async () => {
     seedToday(state, NOON.jan13);
     const url = path('2027-01');
-    for (const perfectCompletionBonus of [500, 750, 0]) {
-      const saved = await callAs('mother', 'PUT', url, { rules: [], perfectCompletionBonus });
+    const taro = CHILDREN.taro.userId;
+    const hanako = CHILDREN.hanako.userId;
+    const cases = [
+      { input: { [taro]: 500, [hanako]: 750 }, expected: { [taro]: 500, [hanako]: 750 } },
+      { input: { [taro]: 0, [hanako]: 750 }, expected: { [hanako]: 750 } },
+      { input: {}, expected: {} },
+    ];
+    for (const { input, expected } of cases) {
+      const saved = await callAs('mother', 'PUT', url, {
+        rules: [],
+        perfectCompletionBonuses: input,
+      });
       expect(saved.statusCode).toBe(200);
       const response = await callAs('taro', 'GET', url);
       expect(bodyOf<AssignmentView>(response)).toEqual({
         month: '2027-01',
         rules: [],
         exists: true,
-        perfectCompletionBonus,
+        perfectCompletionBonuses: expected,
       });
     }
+    const stored = state.world.calendar.get(calendarKey(assignmentSk('2027-01')));
+    expect(stored).toBeDefined();
+    expect(stored).not.toHaveProperty('perfectCompletionBonuses');
   });
 
   it.each([-1, 1.5, PERFECT_COMPLETION_BONUS_MAX + 1, '500'])(
@@ -100,12 +118,30 @@ describe('GET /v1/months/:month/assignment（今の割り当て）', () => {
       seedToday(state, NOON.jan13);
       const response = await callAs('mother', 'PUT', path('2027-01'), {
         rules: [],
-        perfectCompletionBonus,
+        perfectCompletionBonuses: { [CHILDREN.taro.userId]: perfectCompletionBonus },
       });
       expect(response.statusCode).toBe(422);
       expect(errorOf(response).reason).toBe('INVALID_ASSIGNMENT');
     },
   );
+
+  it.each([
+    ['not-a-uuid', 500, 422, 'INVALID_ASSIGNMENT'],
+    [FAKE_OTHER_FAMILY_ID, 500, 404, 'NOT_FOUND'],
+    [FAKE_ADMIN_USER_ID, 0, 404, 'NOT_FOUND'],
+  ] as const)('ボーナスだけでも子供 ID %s を検証する', async (id, amount, status, reason) => {
+    seedToday(state, NOON.jan13);
+    state.world.users.set(FAKE_ADMIN_USER_ID, {
+      ...state.world.users.get(PEOPLE.mother.userId),
+      userId: FAKE_ADMIN_USER_ID,
+    });
+    const response = await callAs('mother', 'PUT', path('2027-01'), {
+      rules: [],
+      perfectCompletionBonuses: { [id]: amount },
+    });
+    expect(response.statusCode).toBe(status);
+    expect(errorOf(response).reason).toBe(reason);
+  });
 
   it('ほかの家族の割り当ては読めず、月の形が違えば 422 INVALID_MONTH', async () => {
     seedAssignment(
