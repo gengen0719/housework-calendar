@@ -181,14 +181,14 @@ export interface AssignmentView {
   month: string;
   rules: AssignmentRule[];
   exists: boolean;
-  perfectCompletionBonus?: number;
+  perfectCompletionBonuses?: Record<string, number>;
 }
 
 /** PUT /v1/months/:month/assignment の本文（U5）。confirmedChangesHash は上書きの確かめの印（64 文字の 16 進数） */
 export interface SaveAssignmentRequest {
   rules: AssignmentRule[];
   confirmedChangesHash?: string;
-  perfectCompletionBonus?: number;
+  perfectCompletionBonuses?: Record<string, number>;
 }
 
 /** PATCH /v1/duties/:dutyId の本文（U5） */
@@ -347,6 +347,7 @@ export interface Allowance {
   lines: AllowanceChoreLine[];
   adjustments: AllowanceAdjustmentLine[];
   perfectCompletionBonus?: number;
+  perfectCompletionBonusTarget?: number;
   /** 内訳の和 + 加算・減額の和 + 完全達成ボーナス。0 円を下回ってもそのまま出す */
   total: number;
 }
@@ -369,7 +370,6 @@ export interface AllowanceMonthView {
   today: string;
   firstMonth: string;
   lastMonth: string;
-  perfectCompletionBonus?: number;
   allowances: (Allowance & { progress: AllowanceProgress })[];
 }
 

@@ -13,6 +13,7 @@ import {
   MESSAGES,
   formatYen,
   monthOfDate,
+  type AllowanceProgress as BonusProgress,
   type Role,
 } from '@housework/shared';
 import { AllowanceProgress } from '../components/AllowanceProgress';
@@ -28,6 +29,62 @@ interface Props {
   role?: Role;
   onBack: () => void;
 }
+
+function BonusBanner({
+  target,
+  earned,
+  progress,
+}: {
+  target: number;
+  earned: number;
+  progress: BonusProgress;
+}) {
+  const achieved = earned > 0;
+  const missed = !achieved && (progress.skipped > 0 || progress.swappedOut > 0);
+  const style = achieved
+    ? { color: colors.bonusAchievedText, bgcolor: colors.bonusAchievedBackground }
+    : missed
+      ? { color: colors.disabledText, bgcolor: colors.disabledBackground }
+      : { color: colors.bonusChallengeText, bgcolor: colors.bonusChallengeBackground };
+  const headline = achieved
+    ? `完全達成ボーナス獲得！ +${formatYen(earned)}`
+    : missed
+      ? `完全達成ボーナス ${formatYen(target)}`
+      : `完全達成で +${formatYen(target)} ボーナス！`;
+  const encouragement = achieved
+    ? '全部やりきったね！すごい！'
+    : missed
+      ? '今月は対象外（来月またチャレンジしよう！）'
+      : progress.todo > 0
+        ? `あと ${progress.todo} 回、ぜんぶ達成してゲットしよう！`
+        : '今月のお手伝いをぜんぶ達成するとゲットできるよ！';
+
+  return (
+    <Box
+      data-testid="bonus-banner"
+      sx={{
+        ...style,
+        mt: 1.5,
+        px: 2,
+        py: missed ? 1 : 1.5,
+        borderRadius: 3,
+      }}
+    >
+      <Typography component="h3" sx={{ fontWeight: 800, fontSize: missed ? '1rem' : '1.25rem' }}>
+        {!missed && (
+          <Box component="span" aria-hidden="true" sx={{ mr: 1 }}>
+            {achieved ? '🏆' : '⭐'}
+          </Box>
+        )}
+        {headline}
+      </Typography>
+      <Typography variant="body2" sx={{ mt: 0.25 }}>
+        {encouragement}
+      </Typography>
+    </Box>
+  );
+}
+
 export function AllowancePage({ authorized, initialMonth, currentUserId, role, onBack }: Props) {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
@@ -36,7 +93,6 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
     authorized,
     initialMonth,
   );
-  const configuredBonus = state.kind === 'ready' ? (state.value.perfectCompletionBonus ?? 0) : 0;
   if (listing)
     return (
       <AdjustmentListPage
@@ -108,13 +164,11 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
       )}
       {state.kind === 'ready' && (
         <>
-          {configuredBonus > 0 && (
-            <Typography>この月の完全達成ボーナス {formatYen(configuredBonus)}</Typography>
-          )}
           {state.value.allowances.length === 0 && <Typography>{ALLOWANCE_NO_CHILDREN}</Typography>}
           {state.value.allowances.map((child) => {
             const own = role === 'child' && child.childUserId === currentUserId;
             const earnedBonus = child.perfectCompletionBonus ?? 0;
+            const bonusTarget = child.perfectCompletionBonusTarget ?? 0;
             return (
               <Box
                 component="section"
@@ -153,6 +207,13 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
                     )}
                   </Box>
                 </Typography>
+                {bonusTarget > 0 && (
+                  <BonusBanner
+                    target={bonusTarget}
+                    earned={earnedBonus}
+                    progress={child.progress}
+                  />
+                )}
                 {child.progress && (
                   <AllowanceProgress name={child.displayName} progress={child.progress} />
                 )}

@@ -30,11 +30,11 @@ export const assignmentBodySchema = z.object({
     .refine(
       (rows) => new Set(rows.map((row) => row.choreTypeId)).size <= ASSIGNMENT_MAX_CHORE_TYPES,
     ),
-  perfectCompletionBonus: z
-    .number()
-    .int()
-    .min(PERFECT_COMPLETION_BONUS_MIN)
-    .max(PERFECT_COMPLETION_BONUS_MAX)
+  perfectCompletionBonuses: z
+    .record(
+      uuidSchema,
+      z.number().int().min(PERFECT_COMPLETION_BONUS_MIN).max(PERFECT_COMPLETION_BONUS_MAX),
+    )
     .optional(),
   confirmedChangesHash: z
     .string()
@@ -72,7 +72,7 @@ export async function saveAssignment(
     jstDateOf(context.now),
     {
       now: context.now,
-      perfectCompletionBonus: parsed.data.perfectCompletionBonus,
+      perfectCompletionBonuses: parsed.data.perfectCompletionBonuses,
       ...(context.remainingTimeMs ? { remainingTimeMs: context.remainingTimeMs } : {}),
     },
   );

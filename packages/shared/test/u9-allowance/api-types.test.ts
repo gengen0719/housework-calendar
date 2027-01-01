@@ -33,6 +33,7 @@ describe('共有パッケージ: U9 の型（許可した項目と完全に一�
       | 'lines'
       | 'adjustments'
       | 'perfectCompletionBonus'
+      | 'perfectCompletionBonusTarget'
       | 'total'
     >();
     expectTypeOf<Allowance['lines']>().toEqualTypeOf<AllowanceChoreLine[]>();
@@ -43,13 +44,7 @@ describe('共有パッケージ: U9 の型（許可した項目と完全に一�
 
   it('AllowanceMonthView の項目が許可した一覧と一致する', () => {
     expectTypeOf<keyof AllowanceMonthView>().toEqualTypeOf<
-      | 'month'
-      | 'confirmed'
-      | 'today'
-      | 'firstMonth'
-      | 'lastMonth'
-      | 'perfectCompletionBonus'
-      | 'allowances'
+      'month' | 'confirmed' | 'today' | 'firstMonth' | 'lastMonth' | 'allowances'
     >();
     expectTypeOf<AllowanceMonthView['allowances']>().toEqualTypeOf<
       (Allowance & { progress: AllowanceProgress })[]

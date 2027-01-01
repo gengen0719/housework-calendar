@@ -41,7 +41,7 @@ export interface AssignmentRecord {
   familyId: string;
   month: string;
   rules: AssignmentRuleRecord[];
-  perfectCompletionBonus?: number;
+  perfectCompletionBonuses?: Record<string, number>;
   choreTypeIds?: Set<string>;
   updatedAt: string;
   updatedByUserId: string;

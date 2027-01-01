@@ -38,27 +38,41 @@ describe('お小遣い画面のお手伝い達成度', () => {
     vi.restoreAllMocks();
   });
 
-  function configureBonus(perfectCompletionBonus: number) {
+  function configureBonus(taro: number, hanako = 0, jiro = 0) {
     const calendar = w.world.calendar;
     const key = calendarKey(assignmentSk(MONTH));
     seedAssignment(calendar, MONTH, []);
-    calendar.set(key, { ...calendar.get(key), perfectCompletionBonus });
+    calendar.set(key, {
+      ...calendar.get(key),
+      perfectCompletionBonuses: {
+        [CHILDREN.taro.userId]: taro,
+        [CHILDREN.hanako.userId]: hanako,
+        [CHILDREN.jiro.userId]: jiro,
+      },
+    });
   }
 
   it('全件を完了した子供だけに完全達成ボーナスを加え、担当がない子には加えない', async () => {
-    configureBonus(500);
+    configureBonus(500, 750, 1_000);
     w.done({ date: '2027-01-02', price: 100 });
     w.done({ date: '2027-01-03', price: 120 });
+    w.done({ date: '2027-01-04', price: 80, child: 'hanako' });
+    w.other('todo', { date: '2027-01-05', child: 'hanako' });
     const view = await getAllowanceMonthView(ctxChild(), MONTH, { today: '2027-01-31' });
-    expect(view.perfectCompletionBonus).toBe(500);
     expect(
-      view.allowances.map(({ perfectCompletionBonus, total }) => [perfectCompletionBonus, total]),
+      view.allowances.map(({ perfectCompletionBonusTarget, perfectCompletionBonus, total }) => [
+        perfectCompletionBonusTarget,
+        perfectCompletionBonus,
+        total,
+      ]),
     ).toEqual([
-      [500, 720],
-      [0, 0],
-      [0, 0],
+      [500, 500, 720],
+      [750, 0, 80],
+      [1_000, 0, 0],
     ]);
-    expect((await getAllowances(ctxChild(), MONTH))[0]?.total).toBe(720);
+    expect((await getAllowances(ctxChild(), MONTH)).map(({ total }) => total)).toEqual([
+      720, 80, 0,
+    ]);
   });
 
   it.each(['todo', 'skipped', 'swappedOut'] as const)(

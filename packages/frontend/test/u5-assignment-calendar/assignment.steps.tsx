@@ -323,7 +323,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
         const [put] = putCalls();
         expect(put?.body).toEqual({
           rules: [rule(DISHES_ID, TARO.userId, [MONDAY, THURSDAY])],
-          perfectCompletionBonus: 0,
+          perfectCompletionBonuses: {},
         });
         expect(put?.headers.get('Authorization')).toBe('Bearer session-token-1');
         expect(screen.getByTestId('calendar-grid')).toHaveTextContent('皿洗い=太郎(未)');
@@ -419,7 +419,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
       });
       When('「皿洗い」に太郎さんの月曜の行を足して「保存」を押す', () => {
         addRow('皿洗い', TARO, [MONDAY]);
-        fireEvent.change(screen.getByTestId('perfect-completion-bonus-input'), {
+        fireEvent.change(screen.getByRole('textbox', { name: '太郎の完全達成ボーナス（円）' }), {
           target: { value: '500' },
         });
         pressSave();
@@ -437,7 +437,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
           expect(putCalls()).toHaveLength(1);
           expect(putCalls()[0]?.body).toEqual({
             rules: [rule(DISHES_ID, TARO.userId, [MONDAY])],
-            perfectCompletionBonus: 500,
+            perfectCompletionBonuses: { [TARO.userId]: 500 },
           });
         },
       );
@@ -450,7 +450,7 @@ describeFeature(feature, ({ BeforeEachScenario, AfterEachScenario, Scenario }) =
           expect(putCalls()[1]?.body).toEqual({
             rules: [rule(DISHES_ID, TARO.userId, [MONDAY])],
             confirmedChangesHash: FAKE_CHANGES_HASH,
-            perfectCompletionBonus: 500,
+            perfectCompletionBonuses: { [TARO.userId]: 500 },
           });
           expect(screen.queryByTestId('overwrite-dialog')).toBeNull();
         },

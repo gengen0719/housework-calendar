@@ -50,7 +50,7 @@ interface PendingOverwrite {
   changesHash: string;
   /** 確かめを出したときの入力。送り直しはこの内容で行う */
   rules: AssignmentRule[];
-  perfectCompletionBonus: number;
+  perfectCompletionBonuses: Record<string, number>;
 }
 
 type Loaded = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; types: ChoreType[] };
@@ -62,8 +62,12 @@ const INACTIVE_NOTE = '使わないお手伝いです。割り当てから外し
 const BONUS_HELP = '月のお手伝いを一度も漏らさずに達成すると、ボーナスがもらえます。';
 const BONUS_ERROR = '完全達成ボーナスは 0 円以上の整数で入力してください。';
 
-function bonusInputValue(amount: number | undefined): string {
-  return amount !== undefined && amount > 0 ? String(amount) : '';
+function bonusInputValues(bonuses: Record<string, number> | undefined): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(bonuses ?? {})
+      .filter(([, amount]) => amount > 0)
+      .map(([id, amount]) => [id, String(amount)]),
+  );
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -95,8 +99,8 @@ function readOverwrite(
 export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel }: Props) {
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
   const [rows, setRows] = useState<Row[]>([]);
-  const [bonusInput, setBonusInput] = useState('');
-  const [bonusInvalid, setBonusInvalid] = useState(false);
+  const [bonusInputs, setBonusInputs] = useState<Record<string, string>>({});
+  const [invalidBonuses, setInvalidBonuses] = useState<string[]>([]);
   const [overlaps, setOverlaps] = useState<OverlapItem[]>([]);
   const [pending, setPending] = useState<PendingOverwrite | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
@@ -126,8 +130,8 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
       ([types, assignment]) => {
         if (controller.signal.aborted) return;
         setRows(assignment.rules.map(makeRow));
-        setBonusInput(bonusInputValue(assignment.perfectCompletionBonus));
-        setBonusInvalid(false);
+        setBonusInputs(bonusInputValues(assignment.perfectCompletionBonuses));
+        setInvalidBonuses([]);
         setLoaded({ kind: 'ready', types });
       },
       () => {
@@ -164,7 +168,8 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
     setError(undefined);
     try {
       const last = await authorized((token) => getAssignment(token, shiftMonth(month, -1)));
-      if (!last.exists || (last.rules.length === 0 && (last.perfectCompletionBonus ?? 0) <= 0)) {
+      const previousBonuses = bonusInputValues(last.perfectCompletionBonuses);
+      if (!last.exists || (last.rules.length === 0 && Object.keys(previousBonuses).length === 0)) {
         setCopyResult(COPY_LAST_MONTH_NONE);
         return;
       }
@@ -172,8 +177,12 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
         types.some((t) => t.choreTypeId === r.choreTypeId && t.active),
       );
       setRows(usable.map(makeRow));
-      setBonusInput(bonusInputValue(last.perfectCompletionBonus));
-      setBonusInvalid(false);
+      setBonusInputs(
+        Object.fromEntries(
+          calendar.children.map(({ userId }) => [userId, previousBonuses[userId] ?? '']),
+        ),
+      );
+      setInvalidBonuses([]);
       setOverlaps([]);
       if (usable.length < last.rules.length) setCopyResult(COPY_LAST_MONTH_SKIPPED_INACTIVE);
     } catch (e) {
@@ -185,7 +194,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
 
   async function submit(
     rules: AssignmentRule[],
-    perfectCompletionBonus: number,
+    perfectCompletionBonuses: Record<string, number>,
     confirmedChangesHash?: string,
   ) {
     setBusy(true);
@@ -195,7 +204,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
       const saved = await authorized((token) =>
         saveAssignment(token, month, {
           rules,
-          perfectCompletionBonus,
+          perfectCompletionBonuses,
           ...(confirmedChangesHash ? { confirmedChangesHash } : {}),
         }),
       );
@@ -210,7 +219,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
         setError(getMessage(e.reason));
       } else if (e.reason === 'OVERWRITE_CONFIRMATION_REQUIRED') {
         const found = readOverwrite(e.details);
-        if (found) setPending({ ...found, rules, perfectCompletionBonus });
+        if (found) setPending({ ...found, rules, perfectCompletionBonuses });
         else setError(getMessage(e.reason));
       } else if (e.status >= 500) {
         setPending(undefined);
@@ -225,15 +234,25 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
   }
 
   function save() {
-    const value = bonusInput.trim();
-    const perfectCompletionBonus = Number(value);
-    if (
-      (value !== '' && !/^\d+$/.test(value)) ||
-      !Number.isInteger(perfectCompletionBonus) ||
-      perfectCompletionBonus < PERFECT_COMPLETION_BONUS_MIN ||
-      perfectCompletionBonus > PERFECT_COMPLETION_BONUS_MAX
-    ) {
-      setBonusInvalid(true);
+    const perfectCompletionBonuses: Record<string, number> = {};
+    const invalid: string[] = [];
+    for (const { userId } of calendar.children) {
+      const value = (bonusInputs[userId] ?? '').trim();
+      if (value === '') continue;
+      const amount = Number(value);
+      if (
+        !/^\d+$/.test(value) ||
+        !Number.isInteger(amount) ||
+        amount < PERFECT_COMPLETION_BONUS_MIN ||
+        amount > PERFECT_COMPLETION_BONUS_MAX
+      ) {
+        invalid.push(userId);
+      } else if (amount > 0) {
+        perfectCompletionBonuses[userId] = amount;
+      }
+    }
+    setInvalidBonuses(invalid);
+    if (invalid.length > 0) {
       setOverlaps([]);
       setError(undefined);
       return;
@@ -253,7 +272,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
           weekdays: [...r.weekdays].sort((a, b) => a - b),
         })),
     );
-    void submit(rules, perfectCompletionBonus);
+    void submit(rules, perfectCompletionBonuses);
   }
 
   if (loaded.kind === 'loading') {
@@ -285,20 +304,35 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
       <Typography component="h1" variant="h6" sx={{ fontWeight: 'bold' }}>
         {monthHeading(month)}の割り当て
       </Typography>
-      <TextField
-        label="完全達成ボーナス（円）"
-        value={bonusInput}
-        disabled={busy || pending !== undefined}
-        error={bonusInvalid}
-        helperText={bonusInvalid ? BONUS_ERROR : BONUS_HELP}
-        slotProps={{
-          htmlInput: { inputMode: 'numeric', 'data-testid': 'perfect-completion-bonus-input' },
-        }}
-        onChange={(event) => {
-          setBonusInput(event.target.value);
-          setBonusInvalid(false);
-        }}
-      />
+      {calendar.children.length > 0 && (
+        <Stack component="section" spacing={1.5}>
+          <Typography component="h2" variant="subtitle1" sx={{ fontWeight: 'bold' }}>
+            完全達成ボーナス
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {BONUS_HELP}
+          </Typography>
+          {calendar.children.map(({ userId, displayName }) => {
+            const invalid = invalidBonuses.includes(userId);
+            return (
+              <TextField
+                key={userId}
+                label={`${displayName}の完全達成ボーナス（円）`}
+                value={bonusInputs[userId] ?? ''}
+                disabled={busy || pending !== undefined}
+                error={invalid}
+                helperText={invalid ? BONUS_ERROR : undefined}
+                slotProps={{ htmlInput: { inputMode: 'numeric' } }}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  setBonusInputs((current) => ({ ...current, [userId]: value }));
+                  setInvalidBonuses((current) => current.filter((id) => id !== userId));
+                }}
+              />
+            );
+          })}
+        </Stack>
+      )}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <Button
           variant="outlined"
@@ -465,7 +499,7 @@ export function AssignmentPage({ month, calendar, authorized, onSaved, onCancel 
             childName={(userId) => childName(calendar.children, userId)}
             busy={busy}
             onConfirm={() =>
-              void submit(pending.rules, pending.perfectCompletionBonus, pending.changesHash)
+              void submit(pending.rules, pending.perfectCompletionBonuses, pending.changesHash)
             }
             onCancel={() => setPending(undefined)}
           />
