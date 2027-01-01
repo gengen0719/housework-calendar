@@ -181,12 +181,14 @@ export interface AssignmentView {
   month: string;
   rules: AssignmentRule[];
   exists: boolean;
+  perfectCompletionBonus?: number;
 }
 
 /** PUT /v1/months/:month/assignment の本文（U5）。confirmedChangesHash は上書きの確かめの印（64 文字の 16 進数） */
 export interface SaveAssignmentRequest {
   rules: AssignmentRule[];
   confirmedChangesHash?: string;
+  perfectCompletionBonus?: number;
 }
 
 /** PATCH /v1/duties/:dutyId の本文（U5） */
@@ -294,6 +296,8 @@ export interface OverlapItem {
 /** 割り当ての入力の上限（NFR4.46）: 行は 200 まで、種類は 90 まで */
 export const ASSIGNMENT_MAX_RULES = 200;
 export const ASSIGNMENT_MAX_CHORE_TYPES = 90;
+export const PERFECT_COMPLETION_BONUS_MIN = 0;
+export const PERFECT_COMPLETION_BONUS_MAX = Number.MAX_SAFE_INTEGER;
 
 /** 画面用 API の失敗の形 */
 export interface ApiError {
@@ -342,7 +346,8 @@ export interface Allowance {
   month: string;
   lines: AllowanceChoreLine[];
   adjustments: AllowanceAdjustmentLine[];
-  /** 内訳の和 + 加算・減額の和。0 円を下回ってもそのまま出す */
+  perfectCompletionBonus?: number;
+  /** 内訳の和 + 加算・減額の和 + 完全達成ボーナス。0 円を下回ってもそのまま出す */
   total: number;
 }
 
@@ -364,6 +369,7 @@ export interface AllowanceMonthView {
   today: string;
   firstMonth: string;
   lastMonth: string;
+  perfectCompletionBonus?: number;
   allowances: (Allowance & { progress: AllowanceProgress })[];
 }
 

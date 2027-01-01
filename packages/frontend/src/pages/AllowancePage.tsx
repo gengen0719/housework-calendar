@@ -36,6 +36,7 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
     authorized,
     initialMonth,
   );
+  const configuredBonus = state.kind === 'ready' ? (state.value.perfectCompletionBonus ?? 0) : 0;
   if (listing)
     return (
       <AdjustmentListPage
@@ -107,9 +108,13 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
       )}
       {state.kind === 'ready' && (
         <>
+          {configuredBonus > 0 && (
+            <Typography>この月の完全達成ボーナス {formatYen(configuredBonus)}</Typography>
+          )}
           {state.value.allowances.length === 0 && <Typography>{ALLOWANCE_NO_CHILDREN}</Typography>}
           {state.value.allowances.map((child) => {
             const own = role === 'child' && child.childUserId === currentUserId;
+            const earnedBonus = child.perfectCompletionBonus ?? 0;
             return (
               <Box
                 component="section"
@@ -162,13 +167,15 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
                     '& li + li, & ul + ul': { mt: 0.5 },
                   }}
                 >
-                  {child.lines.length === 0 && child.adjustments.length === 0 && (
-                    <Typography variant="body2" sx={{ textWrap: 'pretty' }}>
-                      {state.value.month === monthOfDate(state.value.today)
-                        ? ALLOWANCE_EMPTY_THIS_MONTH
-                        : ALLOWANCE_EMPTY_OTHER_MONTH}
-                    </Typography>
-                  )}
+                  {child.lines.length === 0 &&
+                    child.adjustments.length === 0 &&
+                    earnedBonus === 0 && (
+                      <Typography variant="body2" sx={{ textWrap: 'pretty' }}>
+                        {state.value.month === monthOfDate(state.value.today)
+                          ? ALLOWANCE_EMPTY_THIS_MONTH
+                          : ALLOWANCE_EMPTY_OTHER_MONTH}
+                      </Typography>
+                    )}
                   {child.lines.length > 0 && (
                     <ul>
                       {child.lines.map((line) => (
@@ -186,6 +193,11 @@ export function AllowancePage({ authorized, initialMonth, currentUserId, role, o
                           {line.reason} {formatYen(line.amount)}
                         </li>
                       ))}
+                    </ul>
+                  )}
+                  {earnedBonus > 0 && (
+                    <ul>
+                      <li>完全達成ボーナス {formatYen(earnedBonus)}</li>
                     </ul>
                   )}
                 </Box>

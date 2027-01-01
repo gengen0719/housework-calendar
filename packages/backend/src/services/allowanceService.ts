@@ -370,11 +370,19 @@ export async function getAllowances(
   options: GetAllowancesOptions = {},
 ): Promise<Allowance[]> {
   const computed = await compute(ctx, month, options);
+  const configuredBonus = computed.monthItems.assignment?.perfectCompletionBonus ?? 0;
+  const allowances =
+    configuredBonus > 0
+      ? (await withProgress(computed, ctx.familyId)).map(({ progress, ...child }) => ({
+          ...child,
+          ...earnedBonus(child, progress, configuredBonus),
+        }))
+      : computed.allowances;
   if (options.emitLogs !== false) computed.emit();
-  return computed.allowances;
+  return allowances;
 }
 
-/** 画面だけで数える。引き受けた子には担当の状態、代わってもらった子には交代の成立を数える。 */
+/** 引き受けた子には担当の状態、代わってもらった子には交代の成立を数える。 */
 async function withProgress(
   { monthItems, allowances }: Computed,
   familyId: string,
@@ -413,6 +421,17 @@ async function withProgress(
   return rows;
 }
 
+function earnedBonus(child: Allowance, progress: AllowanceProgress, configuredBonus: number) {
+  const perfectCompletionBonus =
+    progress.done > 0 && progress.skipped === 0 && progress.todo === 0 && progress.swappedOut === 0
+      ? configuredBonus
+      : 0;
+  return {
+    perfectCompletionBonus,
+    total: safeAmount(BigInt(child.total) + BigInt(perfectCompletionBonus)),
+  };
+}
+
 /** 画面 S5 用: 確定の有無・今日・月を移れる範囲を添えて返す（BR10.8、BR10.9）。 */
 export async function getAllowanceMonthView(
   ctx: ReadContext,
@@ -421,12 +440,17 @@ export async function getAllowanceMonthView(
 ): Promise<AllowanceMonthView> {
   const computed = await compute(ctx, month, options);
   const range = deriveRange(computed.familyCreatedAt, options.today);
-  const allowances = await withProgress(computed, ctx.familyId);
+  const configuredBonus = computed.monthItems.assignment?.perfectCompletionBonus ?? 0;
+  const allowances = (await withProgress(computed, ctx.familyId)).map((child) => ({
+    ...child,
+    ...earnedBonus(child, child.progress, configuredBonus),
+  }));
   if (options.emitLogs !== false) computed.emit();
   return {
     month,
     confirmed: computed.confirmed,
     today: options.today,
+    perfectCompletionBonus: configuredBonus,
     firstMonth: range.firstMonth,
     lastMonth: range.lastMonth,
     allowances,

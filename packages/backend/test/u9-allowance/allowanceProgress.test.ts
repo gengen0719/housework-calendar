@@ -3,7 +3,7 @@ import { changeDutyChild } from '../../src/services/calendarService';
 import { getAllowanceMonthView, getAllowances } from '../../src/services/allowanceService';
 import { acceptSwap, offerSwap, withdrawSwap } from '../../src/services/swapService';
 import { CALENDAR_TABLE } from '../u1-skeleton-family/helpers/fakeDynamo';
-import { seedAssignment } from '../u5-assignment-calendar/helpers/seed';
+import { assignmentSk, seedAssignment } from '../u5-assignment-calendar/helpers/seed';
 import { calendarKey, dutySk } from './helpers/seed';
 import {
   CHILDREN,
@@ -36,6 +36,57 @@ describe('お小遣い画面のお手伝い達成度', () => {
   afterEach(() => {
     w.world.mock.reset();
     vi.restoreAllMocks();
+  });
+
+  function configureBonus(perfectCompletionBonus: number) {
+    const calendar = w.world.calendar;
+    const key = calendarKey(assignmentSk(MONTH));
+    seedAssignment(calendar, MONTH, []);
+    calendar.set(key, { ...calendar.get(key), perfectCompletionBonus });
+  }
+
+  it('全件を完了した子供だけに完全達成ボーナスを加え、担当がない子には加えない', async () => {
+    configureBonus(500);
+    w.done({ date: '2027-01-02', price: 100 });
+    w.done({ date: '2027-01-03', price: 120 });
+    const view = await getAllowanceMonthView(ctxChild(), MONTH, { today: '2027-01-31' });
+    expect(view.perfectCompletionBonus).toBe(500);
+    expect(
+      view.allowances.map(({ perfectCompletionBonus, total }) => [perfectCompletionBonus, total]),
+    ).toEqual([
+      [500, 720],
+      [0, 0],
+      [0, 0],
+    ]);
+    expect((await getAllowances(ctxChild(), MONTH))[0]?.total).toBe(720);
+  });
+
+  it.each(['todo', 'skipped', 'swappedOut'] as const)(
+    '%s がある子供に完全達成ボーナスを加えない',
+    async (incomplete) => {
+      configureBonus(500);
+      w.done({ date: '2027-01-02', price: 100 });
+      const date = '2027-01-03';
+      if (incomplete === 'swappedOut') {
+        w.done({ date, child: 'hanako' });
+        const key = calendarKey(dutySk(MONTH, date, CHORES.dishes.choreTypeId));
+        w.world.calendar.set(key, {
+          ...w.world.calendar.get(key),
+          swappedOutUserIds: [CHILDREN.taro.userId],
+        });
+      } else {
+        w.other(incomplete, { date });
+      }
+      const [taro] = await read();
+      expect(taro?.progress[incomplete]).toBe(1);
+      expect(taro).toMatchObject({ perfectCompletionBonus: 0, total: 100 });
+    },
+  );
+
+  it('ボーナス込みの合計が安全な整数の範囲を超えた場合はエラーにする', async () => {
+    configureBonus(Number.MAX_SAFE_INTEGER);
+    w.done({ date: '2027-01-02', price: 100 });
+    await expect(read()).rejects.toMatchObject({ reason: 'ALLOWANCE_OUT_OF_RANGE' });
   });
 
   it('前月の割り当てにかかわらず、済・×・未・代わってもらった回数を本人ごとに数える', async () => {
