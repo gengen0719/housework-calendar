@@ -46,18 +46,15 @@ function BonusBanner({
     : missed
       ? { color: colors.disabledText, bgcolor: colors.disabledBackground }
       : { color: colors.bonusChallengeText, bgcolor: colors.bonusChallengeBackground };
-  const headline = achieved
-    ? `完全達成ボーナス獲得！ +${formatYen(earned)}`
-    : missed
-      ? `完全達成ボーナス ${formatYen(target)}`
-      : `完全達成で +${formatYen(target)} ボーナス！`;
+  const headline = achieved ? '完全達成ボーナス獲得！' : '完全達成ボーナス';
+  const amount = formatYen(achieved ? earned : target);
   const encouragement = achieved
     ? '全部やりきったね！すごい！'
     : missed
-      ? '今月は対象外（来月またチャレンジしよう！）'
+      ? '今月は対象外（来月また挑戦しよう！）'
       : progress.todo > 0
-        ? `あと ${progress.todo} 回、ぜんぶ達成してゲットしよう！`
-        : '今月のお手伝いをぜんぶ達成するとゲットできるよ！';
+        ? `あと${progress.todo}回すべて達成でゲット！`
+        : 'ぜんぶ達成してボーナスをゲット！';
 
   return (
     <Box
@@ -70,15 +67,28 @@ function BonusBanner({
         borderRadius: 3,
       }}
     >
-      <Typography component="h3" sx={{ fontWeight: 800, fontSize: missed ? '1rem' : '1.25rem' }}>
-        {!missed && (
-          <Box component="span" aria-hidden="true" sx={{ mr: 1 }}>
-            {achieved ? '🏆' : '⭐'}
-          </Box>
-        )}
-        {headline}
+      <Typography
+        component="h3"
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'baseline',
+          columnGap: 0.75,
+          rowGap: 0.25,
+          fontWeight: 800,
+          fontSize: missed ? '1rem' : '1.125rem',
+        }}
+      >
+        <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+          {!missed && <span aria-hidden="true">{achieved ? '🏆 ' : '⭐ '}</span>}
+          {headline}
+        </Box>{' '}
+        <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+          {!missed && '+'}
+          {amount}
+        </Box>
       </Typography>
-      <Typography variant="body2" sx={{ mt: 0.25 }}>
+      <Typography variant="body2" sx={{ mt: 0.25, textWrap: 'pretty' }}>
         {encouragement}
       </Typography>
     </Box>
